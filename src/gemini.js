@@ -102,6 +102,21 @@ export function normalizeYouTubeUrl(input) {
   return /^[\w-]{11}$/.test(id) ? `https://www.youtube.com/watch?v=${id}` : '';
 }
 
+/**
+ * Inputs handed over in the page address by another tool (e.g. Randomash's similar songs):
+ * ?artist=…&song=…&youtube=…&from=randomash. Only fills the form; nothing runs until Generate.
+ */
+export function linkInputs(search) {
+  let q;
+  try { q = new URLSearchParams(search || ''); } catch { return null; }
+  const clip = (v, n) => String(v || '').replace(/\s+/g, ' ').trim().slice(0, n);
+  const artist = clip(q.get('artist'), 200);
+  const song = clip(q.get('song'), 200);
+  const youtube = normalizeYouTubeUrl(clip(q.get('youtube'), 300));
+  if (!artist && !song && !youtube) return null;
+  return { artist, song, youtube, from: /^[\w-]{1,40}$/.test(q.get('from') || '') ? q.get('from') : '' };
+}
+
 export function buildPrompt({ artist, song, topic, lyrics, blocks = [], reference = '', hasAudio = false }) {
   const subject = song ? `the song "${song}" by ${artist}` : `the artist ${artist}`;
   const structureRule = blocks.length

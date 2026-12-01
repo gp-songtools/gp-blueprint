@@ -4,7 +4,7 @@ import { DEFAULT_MCP_URL, DIRECT_MUSICATLAS_URL } from './mcpConfig';
 
 // The MCP SDK is loaded on demand so it doesn't weigh down the first page load.
 const loadMcp = () => import('./mcp');
-import { listModels, pickDefaultModel, fallbackModels, buildPrompt, generateSunoPrompt, parseSunoText, normalizeYouTubeUrl, fitStylePrompt, STYLE_PROMPT_MAX, HANS_PROMPT_MAX, SOUND_PROMPT_MAX } from './gemini';
+import { listModels, pickDefaultModel, fallbackModels, linkInputs, buildPrompt, generateSunoPrompt, parseSunoText, normalizeYouTubeUrl, fitStylePrompt, STYLE_PROMPT_MAX, HANS_PROMPT_MAX, SOUND_PROMPT_MAX } from './gemini';
 import { splitBlocks, applyCounts, sectionHeader, meterCheck, formatStructure, plainTags, formatDuration } from './lyrics';
 import { SongSpec, specInputs, usedSections, usedText, analysisBlock, bpmKeyNote, overwriteNotes, specWrite, canSaveMozart, canSaveSound } from './spec';
 
@@ -77,9 +77,13 @@ const EXAMPLE = {
 
 const STEM_COLORS = ['#f0c040', '#a78bfa', '#40c080', '#f87171', '#60a5fa', '#fb923c', '#34d399', '#e879f9', '#facc15', '#38bdf8', '#4ade80', '#f472b6'];
 
+// Read once: a song handed over in the address (e.g. from Randomash) fills the form.
+const LINKED = typeof window !== 'undefined' ? linkInputs(window.location.search) : null;
+const FROM_NAMES = { randomash: 'Randomash' };
+
 export default function App() {
-  const [artist, setArtist] = useState('');
-  const [song, setSong] = useState('');
+  const [artist, setArtist] = useState(LINKED?.artist || '');
+  const [song, setSong] = useState(LINKED?.song || '');
   const [topic, setTopic] = useState('');
   const [lyrics, setLyrics] = useState('');
   // Opt-in: the key is saved in this browser's localStorage only while "Remember key" is checked.
@@ -95,8 +99,8 @@ export default function App() {
   const [validation, setValidation] = useState(null);
   const [result, setResult] = useState(null);
   const [copiedSection, setCopiedSection] = useState(null);
-  const [youtube, setYoutube] = useState('');
-  const [status, setStatus] = useState(null); // "Done.", "Stopped." after a run
+  const [youtube, setYoutube] = useState(LINKED?.youtube || '');
+  const [status, setStatus] = useState(LINKED ? `Filled in from ${FROM_NAMES[LINKED.from] || 'a link'}. Add your Gemini key if needed, then press Generate Prompt.` : null); // "Done.", "Stopped." after a run
   const [showExample, setShowExample] = useState(true);
   const [startedAt, setStartedAt] = useState(0);
   const [now, setNow] = useState(0);

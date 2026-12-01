@@ -37,6 +37,8 @@ public/changelog.html → static page that fetches and renders CHANGELOG.md; edi
 - Keep `mcp.js` behind `import()` (it pulls in the ~390 KB MCP SDK); mcpConfig.js stays separate so App can read the URL without loading the SDK.
 - `src/assets/react.svg` is unused template leftover; the header and favicon share `public/blueprint-mark.svg`.
 
+- Address hand-off: `linkInputs(location.search)` in gemini.js reads `?artist=&song=&youtube=&from=` once at load (Randomash's similar-song **Blueprint** link) and only prefills the form; never auto-run. Keep the parameter names stable (Randomash `similar.js` `links()` builds them).
+
 ## Request flow (App.generatePrompt)
 1. Validate artist + Gemini key.
 2. Pasted lyrics → `splitBlocks` (the app counts lines/syllables; Gemini only names blocks "#1", "#2").
