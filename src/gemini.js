@@ -70,6 +70,7 @@ export function fallbackModels(ids, model, count = 2) {
 
 export const STYLE_PROMPT_MAX = 1000;
 export const HANS_PROMPT_MAX = 1000;
+export const SOUND_PROMPT_MAX = 500; // Suno's sounds/loop description limit
 
 /**
  * Keep the style prompt within STYLE_PROMPT_MAX characters, cutting at the
@@ -117,6 +118,7 @@ ATTACHED RECORDING: the audio attached to this message is ${song ? `"${song}" by
 Then a few complete sentences that follow this order, each element supporting the same musical vision rather than competing: <genre> with <subgenre> influences, <mood> atmosphere, <main instruments> supported by <additional instruments> (say how they are played), <vocal style or instrumental>, <arrangement: how the song develops, e.g. intimate intro, building verses, powerful chorus, outro>, <production: e.g. warm analog texture, spacious reverb, punchy drums, polished modern production>. Describe the sound, not just the subject; leave out elements that do not apply (e.g. vocals for an instrumental). The whole STYLE section must be 750 to 950 characters and never more than ${STYLE_PROMPT_MAX}.`;
   const mozartText = `This is a second prompt, for Mozart AI's Hans 2.0 model, which reads it like a producer reads a creative brief. Write it as a few vivid, front-loaded sentences of 400 to 900 characters and never more than ${HANS_PROMPT_MAX} (anything essential goes first), keeping this order: <precise genre, with an era anchor (e.g. 90s R&B, 80s synthpop)> + <one or two mood words> + <two or three named instruments and how they play, and how the arrangement builds> + <vocal description: gender, attitude, delivery, or "no vocals"> + <bpm> BPM, <key> + <a closing image of what the song is about${topic ? ' (use the topic)' : ''}>. Give each element a little more detail, but never reorder them. Genre first: it is the strongest signal. Name the genre precisely; anchor a niche genre with instruments and an era so it does not drift to the mainstream. Describe what you would hear, not what you would feel. Write it independently of STYLE; do not copy its sentences.
 Example: "Upbeat funky disco, confident and glamorous, punchy horns and a walking bassline, female lead vocals, 118 BPM, A minor, made for a packed dancefloor"`;
+  const soundText = `One short paragraph of 250 to 450 characters and never more than ${SOUND_PROMPT_MAX}, describing an instrumental loop of this song's sound for Suno's sound and loop tool: <genre>, <the core groove: drum pattern and bassline>, <two or three instruments and how they play>, <texture and production>, <bpm> BPM, <key>, instrumental loop. No vocals, no lyrics, no song sections or arrangement changes: one repeating groove.`;
   const stemsText = 'Each prompt is 200 to 350 characters of complete sentences describing ONLY that group in isolation, as if generating just that stem: specific instruments, playing style, tone, role in the mix, and tempo and key where relevant. Start with "Isolated <group> stem:".';
   const tagText = `- suno tag: the Suno section header in square brackets: the section name in upper case, then style elements, ALL separated by the pipe symbol | (never commas, colons or other punctuation between elements). Suno gives more weight to earlier elements, so always use this order and leave out any slot that does not apply (e.g. no vocal style in an instrumental section): [SECTION|mood/energy|vocal style|key instruments|dynamic/movement|spatial/effects|production style], such as [CHORUS|euphoric|soaring belted vocals|full band and stacked synths|explosive lift|wide stereo reverb|polished arena mix]. Never more than 7 elements in total, counting the section name. Never put contradictory elements in the same tag (e.g. whispered and belted, sparse and wall of sound). Never use an element that fights the STYLE section: it must fit its genre, instruments, vocal type, mood and production.`;
   return `You are a music producer and lyricist who writes prompts for Suno, the AI music generator. Analyze ${subject} and write a complete Suno prompt kit in its style.
@@ -136,6 +138,8 @@ key: <key, e.g. G major>
 One line per instrument group actually present, chosen from: Drums & Percussion, Bass, Rhythm Guitar, Lead Guitar, Piano / Keys, Synthesizers, Strings / Orchestral, Brass / Horns, Vocals, Backing Vocals / Choir, Pads & Atmosphere, FX & Transitions.
 Format: <group> || <prompt>
 ${stemsText}
+@@SOUND
+${soundText}
 @@STRUCTURE
 One line per section, in song order. ${structureRule}
 Format: <section name> || <bars> || <seconds> || <lyric lines> || <rhyme> || <meter> || <description> || <suno tag>
@@ -159,13 +163,13 @@ ${lyrics.slice(0, 20000)}
 }
 
 /**
- * Parse Gemini's marker-formatted answer (@@STYLE, @@MOZART, @@TEMPO, @@STEMS,
+ * Parse Gemini's marker-formatted answer (@@STYLE, @@MOZART, @@TEMPO, @@STEMS, @@SOUND,
  * @@STRUCTURE, @@LYRICS, @@END). With `final` false the last, still-being-written
  * line of the open part is dropped so half lines never render.
  */
 export function parseSunoText(text, final) {
   const parts = {};
-  const re = /^@@(STYLE|MOZART|TEMPO|STEMS|STRUCTURE|LYRICS|END)\s*$/gm;
+  const re = /^@@(STYLE|MOZART|TEMPO|STEMS|SOUND|STRUCTURE|LYRICS|END)\s*$/gm;
   let m;
   let last = null;
   let lastIdx = 0;
@@ -204,6 +208,7 @@ export function parseSunoText(text, final) {
   return {
     style: (parts.STYLE || '').trim(),
     mozart: (parts.MOZART || '').trim(),
+    sound: (parts.SOUND || '').trim(),
     bpm: tempo.bpm || '',
     key: tempo.key || '',
     stems,

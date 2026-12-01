@@ -24,7 +24,7 @@ src/App.jsx           → ALL UI + state (useState/useEffect only; no router, no
   ├─ src/gemini.js    → Gemini streaming client + prompt + @@-marker parser + YouTube URL normalizer (no React)
   ├─ src/lyrics.js    → syllable/line counting, block splitting, section headers, meter check (no React)
   ├─ src/mcp.js       → MCP client, loaded via dynamic import() (no React)
-  ├─ src/spec.js      → song spec: optional inputs (Idea topic, Lyrics, Analysis) and writing Style/Structure/Stems/Reference/bpm/key (no React)
+  ├─ src/spec.js      → song spec: optional inputs (Idea topic, Lyrics, Analysis) and writing Style/Mozart AI style/Structure/Stems/Sound/Reference/bpm/key (no React)
   │    └─ src/songspec.js → vendored copy of gp-songtools/toolsmenu songspec/songspec.js; never edit here (eslint-ignored)
   └─ src/mcpConfig.js → DEFAULT_MCP_URL, DIRECT_MUSICATLAS_URL (no imports)
 src/index.css         → `@import "tailwindcss"` + base bg
@@ -45,8 +45,8 @@ public/changelog.html → static page that fetches and renders CHANGELOG.md; edi
 5. Final: `fitStylePrompt(style)` trims to STYLE_PROMPT_MAX at a sentence boundary; `meterCheck` compares lyrics to the target meter.
 
 ## Conventions & guardrails
-- Song spec (format: gp-songtools/toolsmenu `songspec/SPEC.md`): Blueprint owns only Style, Mozart AI style (`mozart-style`, the Hans 2.0 prompt; library 1.3.0+), Structure, Stems, Reference (never sent to Suno) and, behind "Set the song's BPM and key", `bpm`/`key`/`bpm_key_by`. It only reads Idea, Lyrics and Analysis, and must work unchanged when they are missing. A save replaces all Blueprint sections from one run. To update the library, copy it from toolsmenu; `node toolsmenu/songspec/check-copies.js` checks the copies.
-- Gemini reply is plain text with markers (no JSON schema, so it can stream): `@@STYLE`, `@@MOZART` (one Hans 2.0 brief ≤ HANS_PROMPT_MAX, same element order), `@@TEMPO` (bpm:/key:), `@@STEMS` (`group || prompt`), `@@STRUCTURE` (`name || bars || seconds || lines-or-#block || rhyme || meter || description || suno tag`), `@@LYRICS`, `@@END`. Changing a field means updating buildPrompt, parseSunoText and App rendering together.
+- Song spec (format: gp-songtools/toolsmenu `songspec/SPEC.md`): Blueprint owns only Style, Mozart AI style (`mozart-style`, the Hans 2.0 prompt; library 1.3.0+), Structure, Stems, Sound (shared with the person, library 1.4.0+; ≤ SOUND_PROMPT_MAX 500; a Randomash file's unmarked Sound, `bpm_key_by: gp-randomash`, is replaced without asking), Reference (never sent to Suno) and, behind "Set the song's BPM and key", `bpm`/`key`/`bpm_key_by`. It only reads Idea, Lyrics and Analysis, and must work unchanged when they are missing. A save replaces all Blueprint sections from one run. To update the library, copy it from toolsmenu; `node toolsmenu/songspec/check-copies.js` checks the copies.
+- Gemini reply is plain text with markers (no JSON schema, so it can stream): `@@STYLE`, `@@MOZART` (one Hans 2.0 brief ≤ HANS_PROMPT_MAX, same element order), `@@TEMPO` (bpm:/key:), `@@STEMS` (`group || prompt`), `@@SOUND` (instrumental loop description ≤ SOUND_PROMPT_MAX), `@@STRUCTURE` (`name || bars || seconds || lines-or-#block || rhyme || meter || description || suno tag`), `@@LYRICS`, `@@END`. Changing a field means updating buildPrompt, parseSunoText and App rendering together.
 - Structure copy text (`formatStructure`) is a contract with Lyricpad (`gp-songtools/lyricpad`), which parses it: see `docs/structure-format.md`. Rhyme and syllables are one value per lyric line. Change the format only together with that doc and Lyricpad's parser.
 - YouTube Music input: `normalizeYouTubeUrl` → `fileData.fileUri` part + `mediaResolution: MEDIA_RESOLUTION_LOW`. Only YouTube links (Gemini can't fetch Spotify). Public tracks only.
 - `STYLE_PROMPT_MAX = 1000` (user's choice; do not raise). The style prompt never contains artist or song names (Suno rejects them).

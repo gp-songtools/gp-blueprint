@@ -1,4 +1,4 @@
-/* songspec v1.3.0 — the GP Song Tools song spec: parse, edit, validate, share.
+/* songspec v1.4.0 — the GP Song Tools song spec: parse, edit, validate, share.
  * Canonical copy: gp-songtools/toolsmenu/songspec/songspec.js. Tools keep a byte-identical
  * copy; never edit a copy, change this file and copy it again. Format: songspec/SPEC.md.
  * No dependencies. Works as a classic <script> (global SongSpec), an ES/CommonJS import, and
@@ -17,7 +17,7 @@
 })(typeof globalThis !== 'undefined' ? globalThis : typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  const VERSION = '1.3.0';
+  const VERSION = '1.4.0';
   const SCHEMA_VERSION = 1;
   const PERSON = 'person';
 
@@ -35,7 +35,7 @@
     { id: 'lyrics', heading: 'Lyrics', owner: 'lyricpad', max: 5000 },
     { id: 'timed-lyrics', heading: 'Timed lyrics', owner: 'framecut' },
     { id: 'video-sequence', heading: 'Video sequence', owner: 'gp-producer' },
-    { id: 'sound', heading: 'Sound', owner: PERSON, max: 500 },
+    { id: 'sound', heading: 'Sound', owner: ['gp-blueprint', PERSON], max: 500 }, // Blueprint writes a loop of the song; you may too
     { id: 'notes', heading: 'Notes', owner: PERSON },
   ];
   const SEC = Object.fromEntries(SECTIONS.map((s, i) => [s.id, { ...s, index: i }]));

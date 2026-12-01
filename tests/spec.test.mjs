@@ -64,7 +64,7 @@ Try a male voice.
 /** Every chunk of the file that GP Blueprint does not own, as raw text. */
 function notOwned(text) {
   const doc = S.parse(text);
-  const mine = new Set(['style', 'mozart-style', 'structure', 'stems', 'reference']);
+  const mine = new Set(['style', 'mozart-style', 'structure', 'stems', 'sound', 'reference']);
   const mineKeys = new Set(['bpm', 'key', 'bpm_key_by', 'schema_version']);
   return {
     sections: doc.sections.filter((s) => !mine.has(s.id)).map((s) => s.head + s.lines.join('')),
@@ -116,14 +116,14 @@ test('with upstream sections: offers them, records what was used, keeps everythi
   assert.equal(S.section(S.parse(after), 'reference').body, 'Artist: Some Artist');
   // Sections land in the canonical order.
   assert.deepEqual(S.parse(after).sections.map((s) => s.id || s.heading),
-    ['idea', 'idea-structure', 'reference', 'analysis', 'style', 'mozart-style', 'structure', 'stems', 'lyrics', 'My extra section', 'notes']);
+    ['idea', 'idea-structure', 'reference', 'analysis', 'style', 'mozart-style', 'structure', 'stems', 'lyrics', 'My extra section', 'sound', 'notes']);
 });
 
 test('a second save replaces only Blueprint sections, and Stems are always written', () => {
   const doc = S.parse(UPSTREAM);
   specWrite(doc, RESULT, RUN);
   const before = notOwned(S.serialize(doc));
-  specWrite(doc, { ...RESULT, style: 'Upbeat funky disco, 118 BPM, A minor', mozart: 'A Hans brief' }, RUN);
+  specWrite(doc, { ...RESULT, style: 'Upbeat funky disco, 118 BPM, A minor', mozart: 'A Hans brief', sound: 'Disco loop, 118 BPM, A minor, instrumental loop.' }, RUN);
   const text = S.serialize(doc);
   assert.deepEqual(notOwned(text), before);
   assert.equal(S.section(S.parse(text), 'stems').body, 'Drums & Percussion || Isolated Drums & Percussion stem: brushed snare.');
@@ -166,6 +166,24 @@ test('asks before overwriting hand edits and locks, not its own untouched sectio
   const edited = S.serialize(doc).replace('Fingerpicked guitar over warm pads.', 'Fingerpicked guitar, hand-edited.');
   assert.equal(overwriteNotes(S.parse(edited)).length, 1);
   assert.match(overwriteNotes(S.parse(edited))[0], /changed by hand/);
+});
+
+test('Sound: written on every save; a Randomash loop file\'s Sound is replaced without asking, a typed one is not', () => {
+  const RANDOMASH = '---\nschema_version: 1\nrequest: sound\nbpm: 120\nkey: C minor\nbpm_key_by: gp-randomash\nloop: true\n---\n\n# Song spec\n\n## Sound\nDisco + techno blend, 120 BPM, instrumental.\n';
+  assert.deepEqual(overwriteNotes(S.parse(RANDOMASH)), []);
+  const typed = RANDOMASH.replace('bpm_key_by: gp-randomash', 'bpm_key_by: ');
+  assert.equal(overwriteNotes(S.parse(typed)).length, 1);
+  const doc = S.parse(RANDOMASH);
+  specWrite(doc, { ...RESULT, sound: 'Folk loop: brushed snare, fingerpicked guitar, 89 BPM, Ab minor, instrumental loop.' }, RUN);
+  const text = S.serialize(doc);
+  assert.match(text, /\n## Sound\n<!-- song-spec: by=gp-blueprint [^\n]*-->\nFolk loop: brushed snare/);
+  assert.equal(S.setting(S.parse(text), 'request'), 'sound');
+});
+
+test('parseSunoText returns the @@SOUND section', () => {
+  const p = parseSunoText('@@STYLE\nfolk\n@@STEMS\nBass || Isolated Bass stem: warm.\n@@SOUND\nFolk loop, 89 BPM, instrumental loop.\n@@STRUCTURE\n@@END\n', true);
+  assert.equal(p.sound, 'Folk loop, 89 BPM, instrumental loop.');
+  assert.equal(p.stems.length, 1);
 });
 
 test('Blueprint cannot write sections it does not own', () => {

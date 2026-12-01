@@ -12,6 +12,7 @@ All notable changes to GP Blueprint (formerly Suno Style Creator), newest first.
 
 ### Added
 
+- Every run now also writes a loop (Sound): an instrumental loop description of the song, up to 500 characters, for Suno's sounds and loops. It's saved to the song spec as Sound, replacing a loop from a Randomash song spec without asking.
 - The Mozart AI prompt is now saved to the song spec as 'Mozart AI style'.
 - A "Copy for Mozart" button on the lyrics that copies them with plain section tags, and shows how close they are to Mozart's 3,000 character limit.
 

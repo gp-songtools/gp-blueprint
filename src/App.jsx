@@ -1,12 +1,12 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
-import { Mic2, Disc, Copy, Check, Sparkles, AlertCircle, Loader2, Play, FileText, MessageSquare, Key, Plug, Radio, Users, ChevronDown, Layers, ListMusic, Eraser, ClipboardList, Headphones, Square, Save } from 'lucide-react';
+import { Mic2, Disc, Copy, Check, Sparkles, AlertCircle, Loader2, Play, FileText, MessageSquare, Key, Plug, Radio, Users, ChevronDown, Layers, ListMusic, Eraser, ClipboardList, Headphones, Square, Save, Repeat } from 'lucide-react';
 import { DEFAULT_MCP_URL, DIRECT_MUSICATLAS_URL } from './mcpConfig';
 
 // The MCP SDK is loaded on demand so it doesn't weigh down the first page load.
 const loadMcp = () => import('./mcp');
-import { listModels, pickDefaultModel, fallbackModels, buildPrompt, generateSunoPrompt, parseSunoText, normalizeYouTubeUrl, fitStylePrompt, STYLE_PROMPT_MAX, HANS_PROMPT_MAX } from './gemini';
+import { listModels, pickDefaultModel, fallbackModels, buildPrompt, generateSunoPrompt, parseSunoText, normalizeYouTubeUrl, fitStylePrompt, STYLE_PROMPT_MAX, HANS_PROMPT_MAX, SOUND_PROMPT_MAX } from './gemini';
 import { splitBlocks, applyCounts, sectionHeader, meterCheck, formatStructure, plainTags, formatDuration } from './lyrics';
-import { SongSpec, specInputs, usedSections, usedText, analysisBlock, bpmKeyNote, overwriteNotes, specWrite, canSaveMozart } from './spec';
+import { SongSpec, specInputs, usedSections, usedText, analysisBlock, bpmKeyNote, overwriteNotes, specWrite, canSaveMozart, canSaveSound } from './spec';
 
 const readPref = (key, fallback) => {
   try {
@@ -69,6 +69,7 @@ const EXAMPLE = {
   ],
   lyrics: '[Intro: filtered disco loop, building]\n\n[Verse 1: talk-box vocal, steady groove]\nHarbor lights are low\nWaiting for the show\nCity calling through the rain\nPulling me back home again\n\n[Chorus: full band, euphoric, repeated hook]\nOne more night out\nOne more night out\nOne more night out\nOne more night out\n\n[Breakdown: filtered, sparse, rising tension]',
   mozart: 'French house at 123 BPM in G major, with filtered disco strings, four-on-the-floor drums and a bright talk-box hook about a night in the city. Let the breakdown narrow to the loop before the full groove returns.',
+  sound: 'French house loop: four-on-the-floor kick with open hi-hats, a rubbery filtered disco bassline, chopped string stabs and a phased electric piano riff, warm sidechain-pumped mix, 123 BPM, G major, instrumental loop.',
   source: 'Example: structure of a typical french house track',
   check: '',
 };
@@ -255,8 +256,10 @@ export default function App() {
       const sections = applyCounts(p.sections, blocks);
       const style = final ? fitStylePrompt(p.style) : { text: p.style, trimmed: false };
       const mozart = final ? fitStylePrompt(p.mozart, HANS_PROMPT_MAX) : { text: p.mozart, trimmed: false };
+      const sound = final ? fitStylePrompt(p.sound, SOUND_PROMPT_MAX) : { text: p.sound, trimmed: false };
       return {
         ...p, sections, style: style.text, styleTrimmed: style.trimmed, mozart: mozart.text, mozartTrimmed: mozart.trimmed,
+        sound: sound.text, soundTrimmed: sound.trimmed,
         bpm: measured.bpm || p.bpm, key: measured.key || p.key,
         measured: { bpm: !!measured.bpm, key: !!measured.key }, origin,
         source, streaming: !final, check: final ? meterCheck(sections, p.lyrics) : '',
@@ -334,7 +337,7 @@ export default function App() {
 
   const stopGenerating = () => abortRef.current?.abort();
 
-  // Writes this result's Style, Structure, Stems and Reference (and BPM/key if ticked) into the song spec.
+  // Writes this result's Style, Mozart AI style, Structure, Stems, Sound and Reference (and BPM/key if ticked) into the song spec.
   const saveToSpec = () => {
     if (!result?.run || result.streaming) return;
     const notes = overwriteNotes(SongSpec.parse(SongSpec.store.load() || SongSpec.create()));
@@ -342,7 +345,7 @@ export default function App() {
     const doc = SongSpec.store.update((d) => specWrite(d, result, result.run, { setBpmKey }));
     const saved = SongSpec.store.load() === SongSpec.serialize(doc);
     setSpecText(SongSpec.store.load());
-    const parts = ['Style', 'Structure', result.stems?.length ? 'Stems' : '', 'Reference', setBpmKey ? 'BPM and key' : ''].filter(Boolean);
+    const parts = ['Style', canSaveMozart && result.mozart ? 'Mozart AI style' : '', 'Structure', result.stems?.length ? 'Stems' : '', canSaveSound && result.sound ? 'Sound' : '', 'Reference', setBpmKey ? 'BPM and key' : ''].filter(Boolean);
     setSpecMsg(saved
       ? { ok: true, text: `Saved to the song spec: ${parts.join(', ')}.${!canSaveMozart && result.mozart ? " The Mozart AI prompt isn't saved yet: this song spec version has no section for it." : ''}` }
       : { ok: false, text: 'This browser blocked saving the song spec (private mode or storage full). Use Download in the Song spec panel instead.' });
@@ -843,6 +846,41 @@ export default function App() {
                     ))}
                   </div>
                 </article>
+
+                {(view.sound || view.streaming) && (
+                <article className="bg-slate-900 border border-slate-700">
+                  <div className="bp-result-actions px-6 py-4 border-b border-slate-700">
+                    <h3 className="bp-result-heading flex items-center gap-2">
+                      <Repeat aria-hidden="true" className="w-4 h-4" /> Loop (Sound)
+                    </h3>
+                    {copyButton(view.sound, 'sound', 'Copy', 'Copy loop description')}
+                  </div>
+                  <div className="p-6">
+                    {view.sound ? (
+                      <p className="text-base leading-relaxed text-slate-200 whitespace-pre-wrap">{view.sound}</p>
+                    ) : waiting(view.streaming ? 'Writing the loop description…' : 'No loop description.')}
+                    {view.sound && (
+                    <div className="mt-4 flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                      <span className={
+                        view.sound.length > SOUND_PROMPT_MAX ? 'text-red-400 font-medium'
+                          : view.sound.length > SOUND_PROMPT_MAX * 0.9 ? 'text-amber-300 font-medium'
+                          : 'text-emerald-400 font-medium'
+                      }>
+                        {view.sound.length.toLocaleString()} / {SOUND_PROMPT_MAX.toLocaleString()} chars
+                      </span>
+                      {view.soundTrimmed && (
+                        <>
+                          <span className="w-1 h-1 rounded-full bg-slate-600"></span>
+                          <span className="text-amber-300">Shortened to fit</span>
+                        </>
+                      )}
+                      <span className="w-1 h-1 rounded-full bg-slate-600"></span>
+                      <span>An instrumental loop of this song for Suno's sounds and loops. Saved to the song spec as Sound.</span>
+                    </div>
+                    )}
+                  </div>
+                </article>
+                )}
 
                 <article className="bg-slate-900 border border-slate-700 p-6">
                   <div className="bp-result-actions mb-4">

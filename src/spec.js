@@ -1,6 +1,6 @@
 // GP Blueprint's side of the GP Song Tools song spec (format: gp-songtools/toolsmenu songspec/SPEC.md).
 // Reads optional inputs (Idea's topic, Lyrics, Earprint's analysis) and writes the sections Blueprint
-// owns: Style, Mozart AI style (when the library has that section), Structure, Stems, Reference,
+// owns: Style, Mozart AI style (when the library has that section), Structure, Stems, Sound (library 1.4.0+), Reference,
 // plus bpm/key when asked. No React here.
 import './songspec.js'; // vendored copy; sets globalThis.SongSpec
 import { formatStructure } from './lyrics.js';
@@ -12,6 +12,9 @@ const S = SongSpec;
 // The vendored songspec library may not know this section yet; it is saved only when it does.
 export const MOZART_SECTION = 'mozart-style';
 export const canSaveMozart = S.SECTIONS.some((s) => s.id === MOZART_SECTION);
+// Sound is shared with the person from library 1.4.0; older libraries don't let Blueprint write it.
+const soundOwner = S.SECTIONS.find((s) => s.id === 'sound')?.owner;
+export const canSaveSound = Array.isArray(soundOwner) ? soundOwner.includes(TOOL) : soundOwner === TOOL;
 
 const LABELS = { idea: 'Topic', lyrics: 'Lyrics', analysis: 'Analysis' };
 
@@ -68,8 +71,10 @@ export function bpmKeyNote(doc) {
 
 /** Reasons to ask before saving over sections Blueprint owns (hand edits, locks). */
 export function overwriteNotes(doc) {
-  const ids = ['style', ...(canSaveMozart ? [MOZART_SECTION] : []), 'structure', 'stems', 'reference'];
-  return ids.map((id) => S.confirmReason(doc, id, TOOL)).filter(Boolean);
+  const ids = ['style', ...(canSaveMozart ? [MOZART_SECTION] : []), 'structure', 'stems', ...(canSaveSound ? ['sound'] : []), 'reference'];
+  // A Randomash loop file's Sound (no marker, bpm_key_by: gp-randomash) is replaced without asking (owner's choice).
+  const fromRandomash = (id) => id === 'sound' && S.setting(doc, 'bpm_key_by') === 'gp-randomash' && !S.section(doc, 'sound')?.by;
+  return ids.filter((id) => !fromRandomash(id)).map((id) => S.confirmReason(doc, id, TOOL)).filter(Boolean);
 }
 
 /**
@@ -84,6 +89,7 @@ export function specWrite(doc, r, run, { setBpmKey = true, at } = {}) {
   if (canSaveMozart) S.setSection(doc, MOZART_SECTION, r.mozart || '', opts);
   S.setSection(doc, 'structure', r.sections?.length ? formatStructure(r) : '', opts);
   S.setSection(doc, 'stems', (r.stems || []).map((s) => `${s.group} || ${s.prompt}`).join('\n'), opts);
+  if (canSaveSound) S.setSection(doc, 'sound', r.sound || '', opts);
   S.setSection(doc, 'reference', [
     run.artist && `Artist: ${run.artist}`, run.song && `Song: ${run.song}`, run.youtube && `YouTube: ${run.youtube}`,
   ].filter(Boolean).join('\n'), { by: TOOL, at });
