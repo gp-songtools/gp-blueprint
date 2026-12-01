@@ -127,3 +127,13 @@ export function formatStructure({ bpm, key, sections = [] }) {
     ].join('\n');
   }).join('\n\n');
 }
+
+/** Lyrics with every section-tag line reduced to its name, e.g. "[CHORUS|euphoric|...]" -> "[CHORUS]". */
+export function plainTags(lyrics) {
+  return String(lyrics || '').split('\n').map((line) => {
+    const m = line.trim().match(/^\[([^\]]*)\]$/);
+    if (!m) return line;
+    const name = m[1].split(/[|:]/)[0].trim().toUpperCase();
+    return name ? `[${name}]` : line;
+  }).join('\n');
+}

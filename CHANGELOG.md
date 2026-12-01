@@ -2,6 +2,18 @@
 
 All notable changes to GP Blueprint (formerly Suno Style Creator), newest first. The app has no version numbers, so entries are grouped by date.
 
+## 2026-12-01
+
+### Changed
+
+- Every run now writes both a Suno style prompt and a Mozart AI (Hans 2.0) prompt, so there is no more choosing between them.
+- The Mozart AI prompt can now be up to 1,000 characters.
+- Saving to the song spec now always keeps the stem prompts. The Mozart AI prompt isn't saved to the song spec yet; it will be once the song spec format has a Mozart AI style section.
+
+### Added
+
+- A "Copy for Mozart" button on the lyrics that copies them with plain section tags, and shows how close they are to Mozart's 3,000 character limit.
+
 ## 2026-11-20 — Blueprint workspace
 
 ### Changed

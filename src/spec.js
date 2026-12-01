@@ -1,12 +1,17 @@
 // GP Blueprint's side of the GP Song Tools song spec (format: gp-songtools/toolsmenu songspec/SPEC.md).
 // Reads optional inputs (Idea's topic, Lyrics, Earprint's analysis) and writes the sections Blueprint
-// owns: Style, Structure, Stems, Reference, plus bpm/key when asked. No React here.
+// owns: Style, Mozart AI style (when the library has that section), Structure, Stems, Reference,
+// plus bpm/key when asked. No React here.
 import './songspec.js'; // vendored copy; sets globalThis.SongSpec
 import { formatStructure } from './lyrics.js';
 
 export const SongSpec = globalThis.SongSpec;
 export const TOOL = 'gp-blueprint';
 const S = SongSpec;
+
+// The vendored songspec library may not know this section yet; it is saved only when it does.
+export const MOZART_SECTION = 'mozart-style';
+export const canSaveMozart = S.SECTIONS.some((s) => s.id === MOZART_SECTION);
 
 const LABELS = { idea: 'Topic', lyrics: 'Lyrics', analysis: 'Analysis' };
 
@@ -63,18 +68,20 @@ export function bpmKeyNote(doc) {
 
 /** Reasons to ask before saving over sections Blueprint owns (hand edits, locks). */
 export function overwriteNotes(doc) {
-  return ['style', 'structure', 'stems', 'reference'].map((id) => S.confirmReason(doc, id, TOOL)).filter(Boolean);
+  const ids = ['style', ...(canSaveMozart ? [MOZART_SECTION] : []), 'structure', 'stems', 'reference'];
+  return ids.map((id) => S.confirmReason(doc, id, TOOL)).filter(Boolean);
 }
 
 /**
  * Write one finished result into the spec. Replaces all of Blueprint's sections so they always come
- * from the same run (a Mozart run has no stems, so Stems is emptied). `run` = what the run used:
+ * from the same run. `run` = what the run used:
  * { artist, song, youtube, used: [section ids] }.
  */
 export function specWrite(doc, r, run, { setBpmKey = true, at } = {}) {
   const from = run.used || [];
   const opts = { by: TOOL, from, at };
   S.setSection(doc, 'style', r.style || '', opts);
+  if (canSaveMozart) S.setSection(doc, MOZART_SECTION, r.mozart || '', opts);
   S.setSection(doc, 'structure', r.sections?.length ? formatStructure(r) : '', opts);
   S.setSection(doc, 'stems', (r.stems || []).map((s) => `${s.group} || ${s.prompt}`).join('\n'), opts);
   S.setSection(doc, 'reference', [

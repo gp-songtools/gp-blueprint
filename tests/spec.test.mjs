@@ -3,9 +3,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { SongSpec as S, specInputs, usedSections, specWrite, bpmKeyNote, overwriteNotes, analysisBlock } from '../src/spec.js';
+import { parseSunoText } from '../src/gemini.js';
+import { plainTags } from '../src/lyrics.js';
 
 const RESULT = {
-  target: 'suno', style: 'Indie folk, 89 BPM, Ab minor, soft breathy vocals. Fingerpicked guitar over warm pads.',
+  style: 'Indie folk, 89 BPM, Ab minor, soft breathy vocals. Fingerpicked guitar over warm pads.',
   bpm: '89', key: 'Ab minor',
   stems: [{ group: 'Drums & Percussion', prompt: 'Isolated Drums & Percussion stem: brushed snare.' }],
   sections: [
@@ -117,15 +119,28 @@ test('with upstream sections: offers them, records what was used, keeps everythi
     ['idea', 'idea-structure', 'reference', 'analysis', 'style', 'structure', 'stems', 'lyrics', 'My extra section', 'notes']);
 });
 
-test('a second save replaces only Blueprint sections, so a Mozart run empties Stems', () => {
+test('a second save replaces only Blueprint sections, and Stems are always written', () => {
   const doc = S.parse(UPSTREAM);
   specWrite(doc, RESULT, RUN);
   const before = notOwned(S.serialize(doc));
-  specWrite(doc, { ...RESULT, target: 'mozart', style: 'Upbeat funky disco, 118 BPM, A minor', stems: [] }, RUN);
+  specWrite(doc, { ...RESULT, style: 'Upbeat funky disco, 118 BPM, A minor', mozart: 'A Hans brief' }, RUN);
   const text = S.serialize(doc);
   assert.deepEqual(notOwned(text), before);
-  assert.equal(S.section(S.parse(text), 'stems'), null);
+  assert.equal(S.section(S.parse(text), 'stems').body, 'Drums & Percussion || Isolated Drums & Percussion stem: brushed snare.');
   assert.equal(S.section(S.parse(text), 'style').body, 'Upbeat funky disco, 118 BPM, A minor');
+});
+
+test('parseSunoText returns the @@MOZART section separately from STYLE', () => {
+  const text = '@@STYLE\nindie folk, 89 BPM\nSoft sentences.\n@@MOZART\nIndie folk, wistful, 89 BPM, Ab minor.\n@@TEMPO\nbpm: 89\nkey: Ab minor\n@@END\n';
+  const p = parseSunoText(text, true);
+  assert.equal(p.mozart, 'Indie folk, wistful, 89 BPM, Ab minor.');
+  assert.equal(p.style, 'indie folk, 89 BPM\nSoft sentences.');
+  assert.equal(p.bpm, '89');
+});
+
+test('plainTags reduces pipe and older colon tags to the section name only', () => {
+  const out = plainTags('[Chorus|euphoric|soaring vocals]\nOne more night\n[verse 2: laid-back, steady groove]\nHello [world]\n[OUTRO]');
+  assert.equal(out, '[CHORUS]\nOne more night\n[VERSE 2]\nHello [world]\n[OUTRO]');
 });
 
 test('BPM and key: rounded, optional, and the note names who set them before', () => {

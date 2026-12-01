@@ -5,8 +5,8 @@ import { DEFAULT_MCP_URL, DIRECT_MUSICATLAS_URL } from './mcpConfig';
 // The MCP SDK is loaded on demand so it doesn't weigh down the first page load.
 const loadMcp = () => import('./mcp');
 import { listModels, pickDefaultModel, fallbackModels, buildPrompt, generateSunoPrompt, parseSunoText, normalizeYouTubeUrl, fitStylePrompt, STYLE_PROMPT_MAX, HANS_PROMPT_MAX } from './gemini';
-import { splitBlocks, applyCounts, sectionHeader, meterCheck, formatStructure, formatDuration } from './lyrics';
-import { SongSpec, specInputs, usedSections, usedText, analysisBlock, bpmKeyNote, overwriteNotes, specWrite } from './spec';
+import { splitBlocks, applyCounts, sectionHeader, meterCheck, formatStructure, plainTags, formatDuration } from './lyrics';
+import { SongSpec, specInputs, usedSections, usedText, analysisBlock, bpmKeyNote, overwriteNotes, specWrite, canSaveMozart } from './spec';
 
 const readPref = (key, fallback) => {
   try {
@@ -68,19 +68,11 @@ const EXAMPLE = {
     { name: 'Breakdown', bars: 16, seconds: 31, lines: 0, rhyme: '-', meter: '-', description: 'Everything drops to a filtered loop before the return.', tags: '[BREAKDOWN|tense|sparse filtered loop|rising build]' },
   ],
   lyrics: '[Intro: filtered disco loop, building]\n\n[Verse 1: talk-box vocal, steady groove]\nHarbor lights are low\nWaiting for the show\nCity calling through the rain\nPulling me back home again\n\n[Chorus: full band, euphoric, repeated hook]\nOne more night out\nOne more night out\nOne more night out\nOne more night out\n\n[Breakdown: filtered, sparse, rising tension]',
+  mozart: 'French house at 123 BPM in G major, with filtered disco strings, four-on-the-floor drums and a bright talk-box hook about a night in the city. Let the breakdown narrow to the loop before the full groove returns.',
   source: 'Example: structure of a typical french house track',
   check: '',
 };
 
-
-const MOZART_EXAMPLE = {
-  ...EXAMPLE,
-  target: 'mozart',
-  style: 'French house at 123 BPM in G major, with filtered disco strings, four-on-the-floor drums and a bright talk-box hook about a night in the city. Let the breakdown narrow to the loop before the full groove returns.',
-  stems: [],
-  sections: EXAMPLE.sections.map((section) => ({ ...section, tags: `[${section.name.toUpperCase()}]` })),
-  lyrics: EXAMPLE.lyrics.replace(/^\[([^:\]]+):[^\]]+\]$/gm, (_, name) => `[${name.toUpperCase()}]`),
-};
 
 const STEM_COLORS = ['#f0c040', '#a78bfa', '#40c080', '#f87171', '#60a5fa', '#fb923c', '#34d399', '#e879f9', '#facc15', '#38bdf8', '#4ade80', '#f472b6'];
 
@@ -180,8 +172,6 @@ export default function App() {
   const [testing, setTesting] = useState(false);
   const [showRaw, setShowRaw] = useState(false);
 
-  const [target, setTarget] = useState(() => (readPref('prompt.target', 'suno') === 'mozart' ? 'mozart' : 'suno'));
-  useEffect(() => writePref('prompt.target', target), [target]);
   useEffect(() => writePref('mcp.enabled', useMcp), [useMcp]);
   useEffect(() => writePref('mcp.url', mcpUrl), [mcpUrl]);
 
@@ -264,8 +254,9 @@ export default function App() {
       const p = parseSunoText(text, final);
       const sections = applyCounts(p.sections, blocks);
       const style = final ? fitStylePrompt(p.style) : { text: p.style, trimmed: false };
+      const mozart = final ? fitStylePrompt(p.mozart, HANS_PROMPT_MAX) : { text: p.mozart, trimmed: false };
       return {
-        ...p, target, sections, style: style.text, styleTrimmed: style.trimmed,
+        ...p, sections, style: style.text, styleTrimmed: style.trimmed, mozart: mozart.text, mozartTrimmed: mozart.trimmed,
         bpm: measured.bpm || p.bpm, key: measured.key || p.key,
         measured: { bpm: !!measured.bpm, key: !!measured.key }, origin,
         source, streaming: !final, check: final ? meterCheck(sections, p.lyrics) : '',
@@ -320,7 +311,6 @@ export default function App() {
           blocks,
           reference: buildReferenceBlock(ctx) + (specUsed.includes('analysis') ? analysisBlock(specIn.analysis.text) : ''),
           hasAudio: !!youtubeUrl,
-          target,
         }),
       });
       const r = compose(text, true);
@@ -354,7 +344,7 @@ export default function App() {
     setSpecText(SongSpec.store.load());
     const parts = ['Style', 'Structure', result.stems?.length ? 'Stems' : '', 'Reference', setBpmKey ? 'BPM and key' : ''].filter(Boolean);
     setSpecMsg(saved
-      ? { ok: true, text: `Saved to the song spec: ${parts.join(', ')}.${result.target === 'mozart' ? ' Style holds the Mozart prompt; Stems is empty (Mozart mode has none).' : ''}` }
+      ? { ok: true, text: `Saved to the song spec: ${parts.join(', ')}.${!canSaveMozart && result.mozart ? " The Mozart AI prompt isn't saved yet: this song spec version has no section for it." : ''}` }
       : { ok: false, text: 'This browser blocked saving the song spec (private mode or storage full). Use Download in the Song spec panel instead.' });
   };
 
@@ -388,9 +378,9 @@ export default function App() {
     document.body.removeChild(textArea);
   };
 
-  const view = result || (showExample ? (target === 'mozart' ? MOZART_EXAMPLE : EXAMPLE) : null);
+  const view = result || (showExample ? EXAMPLE : null);
   const total = view ? view.sections.reduce((a, sec) => a + (Number(sec.seconds) || 0), 0) : 0;
-  const styleMax = view?.target === 'mozart' ? HANS_PROMPT_MAX : STYLE_PROMPT_MAX;
+  const styleMax = STYLE_PROMPT_MAX;
   const elapsed = Math.max(0, Math.round((now - startedAt) / 1000));
   const liveStatus = mcpStage === 'mcp' ? `Asking MusicAtlas: ${mcpStep}…`
     : `${model || 'Gemini'} is ${writing ? 'writing' : youtube.trim() ? 'listening' : 'thinking'}… ${elapsed}s`;
@@ -448,27 +438,6 @@ export default function App() {
               <p>You’ll need an artist name and a Gemini API key.</p>
               <div ref={panelRef} className="bp-song-spec" />
               <div className="space-y-4 mb-4">
-                <div className="space-y-2">
-                  <span className="text-sm font-medium text-slate-300">Write prompts for</span>
-                  <div className="grid grid-cols-2 gap-1 p-1 bg-slate-800 border border-slate-700 rounded-lg" role="group" aria-label="Write prompts for">
-                    {[['suno', 'Suno'], ['mozart', 'Mozart AI']].map(([id, label]) => (
-                      <button
-                        key={id}
-                        type="button"
-                        onClick={() => setTarget(id)}
-                        aria-pressed={target === id}
-                        className="bp-target px-3 py-2 rounded-md text-sm font-medium transition-colors text-slate-300"
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
-                  <p className="text-xs text-slate-500">
-                    {target === 'mozart'
-                      ? "A short Hans 2.0 prompt with BPM and key, plus structure and lyrics for Mozart."
-                      : 'Style prompt, stems, tagged structure and lyrics for Suno.'}
-                  </p>
-                </div>
                 <div className="space-y-2">
                   <label htmlFor="reference-artist" className="text-sm font-medium text-slate-300 flex items-center gap-2">
                     <Mic2 aria-hidden="true" className="w-4 h-4 text-purple-400" /> Artist Name <span className="text-red-400">*</span>
@@ -778,17 +747,15 @@ export default function App() {
                 <article className="bg-slate-900 border border-slate-700">
                   <div className="bp-result-actions px-6 py-4 border-b border-slate-700">
                     <h3 className="bp-result-heading flex items-center gap-2">
-                      <Play aria-hidden="true" className="w-4 h-4 fill-current" /> {view.target === 'mozart' ? 'Mozart Prompt · Hans 2.0' : 'Suno Style Prompt'}
+                      <Play aria-hidden="true" className="w-4 h-4 fill-current" /> Suno Style Prompt
                     </h3>
                     {copyButton(view.style, 'tags', 'Copy', 'Copy style prompt')}
                   </div>
                   <div className="p-6">
                     {view.style ? (
                       <p className="text-base leading-relaxed text-slate-200 whitespace-pre-wrap">
-                        {view.target === 'mozart' ? view.style : (<>
-                          <span className="block mb-2 font-medium text-slate-100">{view.style.split('\n')[0]}</span>
-                          {view.style.split('\n').slice(1).join('\n').trim()}
-                        </>)}
+                        <span className="block mb-2 font-medium text-slate-100">{view.style.split('\n')[0]}</span>
+                        {view.style.split('\n').slice(1).join('\n').trim()}
                       </p>
                     ) : waiting(view.streaming ? 'Writing the style prompt…' : 'No style prompt.')}
                     {view.style && (
@@ -807,9 +774,7 @@ export default function App() {
                         </>
                       )}
                       <span className="w-1 h-1 rounded-full bg-slate-600"></span>
-                      <span>{view.target === 'mozart'
-                        ? "Paste into Mozart's prompt box with Hans 2.0 selected. Hans treats tempo and key as suggestions."
-                        : 'Ready for Suno.ai "Style of Music" box'}</span>
+                      <span>Ready for Suno.ai "Style of Music" box</span>
                       {modelUsed && (
                         <>
                           <span className="w-1 h-1 rounded-full bg-slate-600"></span>
@@ -823,7 +788,41 @@ export default function App() {
                   </div>
                 </article>
 
-                {view.target !== 'mozart' && (
+                {(view.mozart || view.streaming) && (
+                <article className="bg-slate-900 border border-slate-700">
+                  <div className="bp-result-actions px-6 py-4 border-b border-slate-700">
+                    <h3 className="bp-result-heading flex items-center gap-2">
+                      <Play aria-hidden="true" className="w-4 h-4 fill-current" /> Mozart AI Prompt · Hans 2.0
+                    </h3>
+                    {copyButton(view.mozart, 'mozart', 'Copy', 'Copy Mozart AI prompt')}
+                  </div>
+                  <div className="p-6">
+                    {view.mozart ? (
+                      <p className="text-base leading-relaxed text-slate-200 whitespace-pre-wrap">{view.mozart}</p>
+                    ) : waiting(view.streaming ? 'Writing the Mozart AI prompt…' : 'No Mozart AI prompt.')}
+                    {view.mozart && (
+                    <div className="mt-4 flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                      <span className={
+                        view.mozart.length > HANS_PROMPT_MAX ? 'text-red-400 font-medium'
+                          : view.mozart.length > HANS_PROMPT_MAX * 0.9 ? 'text-amber-300 font-medium'
+                          : 'text-emerald-400 font-medium'
+                      }>
+                        {view.mozart.length.toLocaleString()} / {HANS_PROMPT_MAX.toLocaleString()} chars
+                      </span>
+                      {view.mozartTrimmed && (
+                        <>
+                          <span className="w-1 h-1 rounded-full bg-slate-600"></span>
+                          <span className="text-amber-300">Shortened to fit</span>
+                        </>
+                      )}
+                      <span className="w-1 h-1 rounded-full bg-slate-600"></span>
+                      <span>Paste into Mozart's prompt box with Hans 2.0 selected. Hans treats tempo and key as suggestions.</span>
+                    </div>
+                    )}
+                  </div>
+                </article>
+                )}
+
                 <article className="bg-slate-900 border border-slate-700 p-6">
                   <h3 className="bp-result-heading flex items-center gap-2 mb-1">
                     <Layers aria-hidden="true" className="w-4 h-4" /> Stem Layer Prompts
@@ -844,7 +843,6 @@ export default function App() {
                     ))}
                   </div>
                 </article>
-                )}
 
                 <article className="bg-slate-900 border border-slate-700 p-6">
                   <div className="bp-result-actions mb-4">
@@ -925,9 +923,12 @@ export default function App() {
                 <article className="bg-slate-900 border border-slate-700 p-6">
                   <div className="bp-result-actions mb-4">
                     <h3 className="bp-result-heading flex items-center gap-2">
-                      <FileText aria-hidden="true" className="w-4 h-4" /> Sample Lyrics for {view.target === 'mozart' ? 'Mozart' : 'Suno'}
+                      <FileText aria-hidden="true" className="w-4 h-4" /> Sample Lyrics
                     </h3>
-                    {copyButton(view.lyrics, 'lyrics', 'Copy Lyrics')}
+                    <div className="flex flex-wrap items-center gap-2">
+                      {copyButton(view.lyrics, 'lyrics', 'Copy Lyrics')}
+                      {copyButton(plainTags(view.lyrics), 'lyrics-mozart', 'Copy for Mozart')}
+                    </div>
                   </div>
                   <div className="bp-lyrics-sheet">
                     {view.lyrics ? (
@@ -941,11 +942,14 @@ export default function App() {
                     ) : waiting(view.streaming ? 'Waiting for lyrics…' : 'No lyrics.')}
                   </div>
                   <p className="text-xs text-slate-500 mt-3">
-                    Original lyrics written to fit the structure above, {view.target === 'mozart'
-                      ? "with section tags. Paste into Mozart's lyrics box (custom lyrics)."
-                      : "with Suno section tags. Paste into Suno's lyrics box."}
+                    Original lyrics written to fit the structure above, with Suno section tags. Paste into Suno's lyrics box.
                     {view.check && <span className="text-slate-400"> · {view.check}</span>}
                   </p>
+                  {view.lyrics && (
+                    <p className={`text-xs mt-1 ${plainTags(view.lyrics).length > 3000 ? 'text-red-400 font-medium' : 'text-slate-500'}`}>
+                      Mozart copy: plain section tags, {plainTags(view.lyrics).length.toLocaleString()} / 3,000 chars
+                    </p>
+                  )}
                 </article>
 
                 {mcpContext && mcpContext.toolsUsed.length > 0 && (
