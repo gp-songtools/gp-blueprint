@@ -1,4 +1,4 @@
-/* songspec v1.2.0 — the GP Song Tools song spec: parse, edit, validate, share.
+/* songspec v1.3.0 — the GP Song Tools song spec: parse, edit, validate, share.
  * Canonical copy: gp-songtools/toolsmenu/songspec/songspec.js. Tools keep a byte-identical
  * copy; never edit a copy, change this file and copy it again. Format: songspec/SPEC.md.
  * No dependencies. Works as a classic <script> (global SongSpec), an ES/CommonJS import, and
@@ -17,7 +17,7 @@
 })(typeof globalThis !== 'undefined' ? globalThis : typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  const VERSION = '1.2.0';
+  const VERSION = '1.3.0';
   const SCHEMA_VERSION = 1;
   const PERSON = 'person';
 
@@ -28,6 +28,7 @@
     { id: 'reference', heading: 'Reference (never send to Suno)', owner: 'gp-blueprint', match: /^reference\b/i },
     { id: 'analysis', heading: 'Analysis', owner: 'earprint' },
     { id: 'style', heading: 'Style', owner: 'gp-blueprint', max: 1000 },
+    { id: 'mozart-style', heading: 'Mozart AI style', owner: 'gp-blueprint', max: 1000, limitBy: 'Mozart AI' }, // Hans 2.0 prompt; never sent to Suno
     { id: 'negative-style', heading: 'Negative style', owner: PERSON, max: 1000 },
     { id: 'structure', heading: 'Structure', owner: 'gp-blueprint' },
     { id: 'stems', heading: 'Stems', owner: 'gp-blueprint' },
@@ -458,7 +459,7 @@
       const s = section(doc, def.id);
       if (!s) continue;
       if (def.max && codepoints(s.body) > def.max) {
-        err(def.id, `${def.heading} is ${codepoints(s.body)} characters; Suno allows ${def.max}. Cut ${codepoints(s.body) - def.max}.`);
+        err(def.id, `${def.heading} is ${codepoints(s.body)} characters; ${def.limitBy || 'Suno'} allows ${def.max}. Cut ${codepoints(s.body) - def.max}.`);
       }
       for (const n of staleNotes(doc, def.id)) warn(def.id, n);
     }

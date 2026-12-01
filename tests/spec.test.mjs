@@ -64,7 +64,7 @@ Try a male voice.
 /** Every chunk of the file that GP Blueprint does not own, as raw text. */
 function notOwned(text) {
   const doc = S.parse(text);
-  const mine = new Set(['style', 'structure', 'stems', 'reference']);
+  const mine = new Set(['style', 'mozart-style', 'structure', 'stems', 'reference']);
   const mineKeys = new Set(['bpm', 'key', 'bpm_key_by', 'schema_version']);
   return {
     sections: doc.sections.filter((s) => !mine.has(s.id)).map((s) => s.head + s.lines.join('')),
@@ -116,7 +116,7 @@ test('with upstream sections: offers them, records what was used, keeps everythi
   assert.equal(S.section(S.parse(after), 'reference').body, 'Artist: Some Artist');
   // Sections land in the canonical order.
   assert.deepEqual(S.parse(after).sections.map((s) => s.id || s.heading),
-    ['idea', 'idea-structure', 'reference', 'analysis', 'style', 'structure', 'stems', 'lyrics', 'My extra section', 'notes']);
+    ['idea', 'idea-structure', 'reference', 'analysis', 'style', 'mozart-style', 'structure', 'stems', 'lyrics', 'My extra section', 'notes']);
 });
 
 test('a second save replaces only Blueprint sections, and Stems are always written', () => {
@@ -128,6 +128,7 @@ test('a second save replaces only Blueprint sections, and Stems are always writt
   assert.deepEqual(notOwned(text), before);
   assert.equal(S.section(S.parse(text), 'stems').body, 'Drums & Percussion || Isolated Drums & Percussion stem: brushed snare.');
   assert.equal(S.section(S.parse(text), 'style').body, 'Upbeat funky disco, 118 BPM, A minor');
+  assert.match(text, /\n## Mozart AI style\n<!-- song-spec: by=gp-blueprint [^\n]*-->\nA Hans brief\n/);
 });
 
 test('parseSunoText returns the @@MOZART section separately from STYLE', () => {
