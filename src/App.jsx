@@ -240,8 +240,10 @@ export default function App() {
     const specUsed = usedSections(specIn, { topic, lyrics, analysis: useAnalysis });
     setSpecMsg(null);
     const blocks = pasted ? splitBlocks(pasted).slice(0, 40) : [];
-    const source = blocks.length ? 'Lines and syllables (green) counted from your pasted lyrics. Section names, rhyme and tags by Gemini.'
-      : youtubeUrl ? 'Heard by Gemini from the YouTube Music recording. Paste the lyrics for exact line and syllable counts.'
+    const noAudioSource = song.trim() ? "Gemini's estimate from its knowledge of the song. Paste the lyrics for exact counts."
+      : 'Typical structure for this artist (no song given)';
+    let source = blocks.length ? 'Lines and syllables (green) counted from your pasted lyrics. Section names, rhyme and tags by Gemini.'
+      : youtubeUrl ? 'Heard by Gemini from the YouTube recording. Paste the lyrics for exact line and syllable counts.'
       : song.trim() ? "Gemini's estimate from its knowledge of the song. Paste the lyrics for exact counts."
       : 'Typical structure for this artist (no song given)';
     let measured = {};
@@ -296,17 +298,18 @@ export default function App() {
     }
     setMcpStage('llm');
     setStartedAt(Date.now());
+    let audioNote = '';
 
     try {
       let chosenModel = models.includes(model) ? model : '';
       let available = models;
       if (!chosenModel) ({ chosen: chosenModel, ids: available } = await loadModels(customKey.trim()));
       if (!chosenModel) throw new Error('Could not find a Gemini model for this API key. Check the key.');
-      const { text, truncated, modelUsed: used } = await generateSunoPrompt({
+      const request = (link) => generateSunoPrompt({
         apiKey: customKey.trim(),
         model: chosenModel,
         fallbacks: fallbackModels(available, chosenModel),
-        youtubeUrl,
+        youtubeUrl: link,
         signal: ctl.signal,
         onStatus: setGenStatus,
         onText: (t) => { setWriting(true); setResult(compose(t, false)); },
@@ -317,9 +320,27 @@ export default function App() {
           lyrics: pasted,
           blocks,
           reference: buildReferenceBlock(ctx) + (specUsed.includes('analysis') ? analysisBlock(specIn.analysis.text) : ''),
-          hasAudio: !!youtubeUrl,
+          hasAudio: !!link,
         }),
       });
+      let reply;
+      try {
+        reply = await request(youtubeUrl);
+      } catch (err) {
+        // Gemini refuses some YouTube videos (often YouTube Music album tracks) with 403/400: run again without the recording.
+        if (!youtubeUrl || err.cancelled || err.partial || ![400, 403].includes(err.status) || /^Invalid Gemini API key/.test(err.message)) throw err;
+        audioNote = /music\.youtube\.com/i.test(youtube)
+          ? "Gemini can't open this YouTube Music track, so this result is without the recording. To use the recording, paste the song's official video from youtube.com instead. "
+          : "Gemini couldn't open that YouTube video, so this result is without the recording. ";
+        if (!blocks.length) source = noAudioSource;
+        origin.gemini = song.trim() ? "Gemini's estimate from what it knows about the song" : "Gemini's guess for this artist's typical sound";
+        setGenStatus(`${audioNote}Trying again without it…`);
+        setMcpWarning((w) => (w ? `${w} | ` : '') + audioNote.trim());
+        setWriting(false);
+        setResult(compose('', false));
+        reply = await request('');
+      }
+      const { text, truncated, modelUsed: used } = reply;
       const r = compose(text, true);
       setResult(r);
       setModelUsed(used);
@@ -541,7 +562,7 @@ export default function App() {
 
               <div className="mb-6 space-y-2">
                 <label className="text-sm font-medium text-slate-300 flex items-center gap-2" htmlFor="youtube-link">
-                  <Headphones aria-hidden="true" className="w-4 h-4 text-red-400" /> YouTube Music Link <span className="text-xs text-slate-500">(Optional, Gemini listens to it)</span>
+                  <Headphones aria-hidden="true" className="w-4 h-4 text-red-400" /> YouTube Link <span className="text-xs text-slate-500">(Optional, Gemini listens to it)</span>
                 </label>
                 <input
                   id="youtube-link"
@@ -562,7 +583,7 @@ export default function App() {
                 />
                 {validationMessage('youtube-link')}
                 <p id="youtube-help" className="text-xs text-slate-500">
-                  Gemini hears the actual recording for instruments, vocals, production and structure. Free on Gemini's free tier (Google allows about 8 hours of YouTube audio a day); a key with billing turned on pays for roughly 25,000 tokens per 4-minute song. The track must be public.
+                  Gemini hears the actual recording for instruments, vocals, production and structure. Free on Gemini's free tier (Google allows about 8 hours of YouTube audio a day); a key with billing turned on pays for roughly 25,000 tokens per 4-minute song. The video must be public. Use the song's official video from youtube.com: Gemini often refuses YouTube Music album tracks.
                 </p>
               </div>
 
