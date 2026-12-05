@@ -2,6 +2,16 @@
 
 All notable changes to GP Blueprint (formerly Suno Style Creator), newest first. The app has no version numbers, so entries are grouped by date.
 
+## 2026-12-05
+
+### Fixed
+
+- When Gemini refuses a YouTube link (it often refuses YouTube Music album tracks), Blueprint now runs again without the recording and says why, instead of stopping with an "API key isn't allowed" error.
+
+### Changed
+
+- The "YouTube Music Link" field is now "YouTube Link", and its hint suggests the song's official video from youtube.com, which Gemini accepts.
+
 ## 2026-12-01
 
 ### Changed
