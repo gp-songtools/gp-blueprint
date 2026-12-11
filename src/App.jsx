@@ -6,6 +6,7 @@ import { DEFAULT_MCP_URL, DIRECT_MUSICATLAS_URL } from './mcpConfig';
 const loadMcp = () => import('./mcp');
 import { listModels, pickDefaultModel, fallbackModels, linkInputs, buildPrompt, generateSunoPrompt, parseSunoText, normalizeYouTubeUrl, fitStylePrompt, STYLE_PROMPT_MAX, HANS_PROMPT_MAX, SOUND_PROMPT_MAX } from './gemini';
 import { AUDIO_ACCEPT, validateAudioFile, formatBytes, canCaptureTabAudio, startTabAudioCapture } from './audio';
+import { resolveAlternateYouTubeVideos } from './youtube';
 import { splitBlocks, applyCounts, sectionHeader, meterCheck, formatStructure, plainTags, formatDuration } from './lyrics';
 import { SongSpec, specInputs, usedSections, usedText, analysisBlock, bpmKeyNote, overwriteNotes, specWrite, canSaveMozart, canSaveSound } from './spec';
 
@@ -380,6 +381,7 @@ export default function App() {
 
     const activeAudio = audioClip;
     const effectiveYoutube = activeAudio ? '' : youtubeUrl;
+    let listenedYoutube = youtubeUrl;
     const clipLabel = activeAudio?.source === 'tab' ? 'recorded tab audio' : 'uploaded audio file';
 
     const pasted = lyrics.trim();
@@ -418,7 +420,7 @@ export default function App() {
         bpm: measured.bpm || p.bpm, key: measured.key || p.key,
         measured: { bpm: !!measured.bpm, key: !!measured.key }, origin,
         source, streaming: !final, check: final ? meterCheck(sections, p.lyrics) : '',
-        run: { artist: artist.trim(), song: song.trim(), youtube: youtubeUrl, used: specUsed },
+        run: { artist: artist.trim(), song: song.trim(), youtube: listenedYoutube, used: specUsed },
       };
     };
     setResult(compose('', false));
@@ -473,22 +475,53 @@ export default function App() {
           hasAudio: !!(clip || link),
         }),
       });
+      const isYouTubeReject = (err) => (
+        !err.cancelled && !err.partial && [400, 403].includes(err.status) && !/^Invalid Gemini API key/.test(err.message)
+      );
       let reply;
       try {
         reply = await request({ link: effectiveYoutube, clip: activeAudio });
       } catch (err) {
-        // Gemini refuses some YouTube videos (often YouTube Music album tracks) with 403/400: run again without the recording.
-        if (!effectiveYoutube || err.cancelled || err.partial || ![400, 403].includes(err.status) || /^Invalid Gemini API key/.test(err.message)) throw err;
-        audioNote = /music\.youtube\.com/i.test(youtube)
-          ? "Gemini can't open this YouTube Music track, so this result is without the recording. To let Gemini hear it, use Record tab audio or Upload audio file below, or paste the song's official video from youtube.com. "
-          : "Gemini couldn't open that YouTube video, so this result is without the recording. ";
-        if (!blocks.length) source = noAudioSource;
-        origin.gemini = song.trim() ? "Gemini's estimate from what it knows about the song" : "Gemini's guess for this artist's typical sound";
-        setGenStatus(`${audioNote}Trying again without it…`);
-        setMcpWarning((w) => (w ? `${w} | ` : '') + audioNote.trim());
-        setWriting(false);
-        setResult(compose('', false));
-        reply = await request({});
+        // Gemini refuses some YouTube videos (often YouTube Music album tracks) with 403/400.
+        // First try to resolve a verified public youtube.com video for the same song; if none work, run without the recording.
+        if (!effectiveYoutube || !isYouTubeReject(err)) throw err;
+        setGenStatus("Gemini couldn't open that YouTube link. Looking for a public YouTube video instead…");
+        const alternates = await resolveAlternateYouTubeVideos({
+          apiKey: customKey.trim(),
+          model: chosenModel,
+          rejectedUrl: effectiveYoutube,
+          artist: artist.trim(),
+          song: song.trim(),
+          signal: ctl.signal,
+        });
+        for (const alt of alternates) {
+          setGenStatus(`Found “${alt.title}”. Letting Gemini listen…`);
+          setWriting(false);
+          setResult(compose('', false));
+          try {
+            reply = await request({ link: alt.url });
+            listenedYoutube = alt.url;
+            if (!blocks.length) source = `Heard by Gemini from an alternate public YouTube video (“${alt.title}”). Paste the lyrics for exact line and syllable counts.`;
+            origin.gemini = `Gemini's estimate from listening to “${alt.title}” on YouTube`;
+            const switchedNote = `Gemini couldn't open the original YouTube link, so it listened to “${alt.title}” (${alt.url}) instead.`;
+            setMcpWarning((w) => (w ? `${w} | ` : '') + switchedNote);
+            break;
+          } catch (altErr) {
+            if (!isYouTubeReject(altErr)) throw altErr;
+          }
+        }
+        if (!reply) {
+          audioNote = /music\.youtube\.com/i.test(youtube)
+            ? "Gemini can't open this YouTube Music track and no public youtube.com fallback worked, so this result is without the recording. To let Gemini hear it, use Record tab audio or Upload audio file below. "
+            : "Gemini couldn't open that YouTube video or find a working public alternate, so this result is without the recording. ";
+          if (!blocks.length) source = noAudioSource;
+          origin.gemini = song.trim() ? "Gemini's estimate from what it knows about the song" : "Gemini's guess for this artist's typical sound";
+          setGenStatus(`${audioNote}Trying again without it…`);
+          setMcpWarning((w) => (w ? `${w} | ` : '') + audioNote.trim());
+          setWriting(false);
+          setResult(compose('', false));
+          reply = await request({});
+        }
       }
       const { text, truncated, modelUsed: used } = reply;
       const r = compose(text, true);
@@ -737,7 +770,7 @@ export default function App() {
                 />
                 {validationMessage('youtube-link')}
                 <p id="youtube-help" className="text-xs text-slate-500">
-                  Gemini hears the actual recording for instruments, vocals, production and structure. Free on Gemini's free tier (Google allows about 8 hours of YouTube audio a day); a key with billing turned on pays for roughly 25,000 tokens per 4-minute song. The video must be public. Use the song's official video from youtube.com, or record/upload the audio below for YouTube Music tracks.
+                  Gemini hears the actual recording for instruments, vocals, production and structure. Free on Gemini's free tier (Google allows about 8 hours of YouTube audio a day); a key with billing turned on pays for roughly 25,000 tokens per 4-minute song. If Gemini refuses a YouTube Music link, Blueprint automatically looks for a public youtube.com video of the song—or you can record/upload the audio below.
                 </p>
               </div>
 

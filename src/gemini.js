@@ -372,6 +372,61 @@ export async function deleteUploadedFile({ apiKey, name }) {
   } catch { /* ignore cleanup errors */ }
 }
 
+const SEARCH_TIMEOUT_MS = 20000;
+
+/**
+ * Use Gemini's built-in Google Search grounding to find alternate public
+ * youtube.com video URLs when Gemini refuses a YouTube Music track.
+ * Returns raw text containing candidate URLs (or '' on any non-abort error).
+ */
+export async function searchPublicYouTubeUrls({ apiKey, model, artist = '', song = '', excludeUrl = '', signal }) {
+  const query = [artist, song].filter(Boolean).join(' - ').trim();
+  if (!apiKey || !model || !query) return '';
+  if (signal?.aborted) throw new GeminiError('Stopped.', { cancelled: true });
+
+  const controller = new AbortController();
+  const onAbort = () => controller.abort();
+  signal?.addEventListener('abort', onAbort, { once: true });
+  const timer = setTimeout(() => controller.abort(), SEARCH_TIMEOUT_MS);
+
+  const prompt = [
+    `Search YouTube for up to 3 public www.youtube.com/watch?v= URLs for the song "${song || query}"${artist ? ` by "${artist}"` : ''}.`,
+    'Prefer the Official Audio, Official Lyric Video, or Official Music Video on www.youtube.com (avoid music.youtube.com and "- Topic" auto-generated tracks when a regular video exists).',
+    excludeUrl ? `Do not return ${excludeUrl}.` : '',
+    'Reply ONLY with the full https://www.youtube.com/watch?v=... URLs, one per line, with no other text.',
+  ].filter(Boolean).join(' ');
+
+  try {
+    const response = await fetch(`${API}/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        contents: [{ parts: [{ text: prompt }] }],
+        tools: [{ google_search: {} }],
+      }),
+      signal: controller.signal,
+    });
+    if (!response.ok) return '';
+    const data = await response.json();
+    const candidate = data?.candidates?.[0];
+    const text = (candidate?.content?.parts || [])
+      .filter((p) => !p.thought)
+      .map((p) => p.text || '')
+      .join('\n');
+    const chunkUrls = (candidate?.groundingMetadata?.groundingChunks || [])
+      .map((c) => c?.web?.uri || '')
+      .filter(Boolean)
+      .join('\n');
+    return `${text}\n${chunkUrls}`.trim();
+  } catch {
+    if (signal?.aborted) throw new GeminiError('Stopped.', { cancelled: true });
+    return '';
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', onAbort);
+  }
+}
+
 /**
  * Stream from `model`, calling onText(fullTextSoFar) as text arrives. If the
  * model stays overloaded (503/429) or doesn't answer before writing anything,
