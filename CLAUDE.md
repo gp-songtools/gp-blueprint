@@ -21,36 +21,41 @@ React 19 + Vite 7, plain JavaScript (no TypeScript; `npm test` runs the song spe
 index.html            → loads /src/main.jsx
 src/main.jsx          → mounts <App/>, imports index.css
 src/App.jsx           → ALL UI + state (useState/useEffect only; no router, no store)
-  ├─ src/gemini.js    → Gemini streaming client + prompt + @@-marker parser + YouTube URL normalizer (no React)
+  ├─ src/gemini.js    → Gemini streaming client, Files API audio upload/cleanup, google_search fallback, prompt + @@-marker parser + YouTube URL normalizer (no React)
+  ├─ src/audio.js     → audio file validation, MIME normalization, base64 helpers, tab audio capture (getDisplayMedia + MediaRecorder) & auto-stop tracker (no React)
+  ├─ src/youtube.js   → YouTube oEmbed lookup, alternate public video resolver/ranker, iTunes track duration lookup & duration parser (no React)
+  ├─ src/extensionBridge.js → window.postMessage bridge to the optional Chrome/Edge companion extension (no React)
   ├─ src/lyrics.js    → syllable/line counting, block splitting, section headers, meter check (no React)
   ├─ src/mcp.js       → MCP client, loaded via dynamic import() (no React)
   ├─ src/spec.js      → song spec: optional inputs (Idea topic, Lyrics, Analysis) and writing Style/Mozart AI style/Structure/Stems/Sound/Reference/bpm/key (no React)
   │    └─ src/songspec.js → vendored copy of gp-songtools/toolsmenu songspec/songspec.js; never edit here (eslint-ignored)
   └─ src/mcpConfig.js → DEFAULT_MCP_URL, DIRECT_MUSICATLAS_URL (no imports)
 src/index.css         → `@import "tailwindcss"` + base bg
+extension/            → optional MV3 Chrome/Edge companion extension (zero-build vanilla JS; exact YouTube Music song-end detection + 1-click tabCapture via offscreen doc)
 mcp-proxy/worker.js   → Cloudflare Worker CORS proxy for MusicAtlas (separate deploy)
-vite.config.js        → react() + tailwindcss() + copy-changelog (ships CHANGELOG.md in dist/); base '/gp-blueprint/' (must match repo name)
+vite.config.js        → react() + tailwindcss() + copy-changelog (ships CHANGELOG.md) + package-companion-extension (emits gp-blueprint-companion.zip); base '/gp-blueprint/'
+public/help.html      → static Help & Guide page (uses blueprint-theme.css, links gp-blueprint-companion.zip)
 public/changelog.html → static page that fetches and renders CHANGELOG.md; edit only the .md
 .github/workflows/deploy.yml → push to main: npm ci + build → gh-pages branch
 ```
-- Dependency direction: App → gemini, lyrics, mcp, mcpConfig, spec; mcp → mcpConfig; spec → songspec, lyrics. gemini.js, lyrics.js and mcp.js never import React or App.
+- Dependency direction: App → gemini, audio, youtube, extensionBridge, lyrics, mcp, mcpConfig, spec; gemini → audio; youtube → gemini; mcp → mcpConfig; spec → songspec, lyrics. Non-App modules never import React or App.
 - Keep `mcp.js` behind `import()` (it pulls in the ~390 KB MCP SDK); mcpConfig.js stays separate so App can read the URL without loading the SDK.
 - `src/assets/react.svg` is unused template leftover; the header and favicon share `public/blueprint-mark.svg`.
 
 - Address hand-off: `linkInputs(location.search)` in gemini.js reads `?artist=&song=&youtube=&from=` once at load (Randomash's similar-song **Blueprint** link) and only prefills the form; never auto-run. Keep the parameter names stable (Randomash `similar.js` `links()` builds them).
 
 ## Request flow (App.generatePrompt)
-1. Validate artist + Gemini key.
+1. Validate artist (optional when audio file/recording is attached) + Gemini key (+ ensure tab recording is stopped).
 2. Pasted lyrics → `splitBlocks` (the app counts lines/syllables; Gemini only names blocks "#1", "#2").
-3. If MCP enabled: `gatherMusicContext(url, {artist, song}, onStep)` → describe_track, find_similar_tracks (song only), find_similar_artists; returns summarized text + `measured` {bpm, key}, which override Gemini's values.
-4. `buildPrompt({artist, song, topic, lyrics, blocks, reference, hasAudio})` → `generateSunoPrompt({..., youtubeUrl, signal, onText})` streams via `streamGenerateContent?alt=sse`; each chunk → `parseSunoText` + `applyCounts` → re-render. Stop aborts and keeps partial text.
+3. If MCP enabled and artist given: `gatherMusicContext(url, {artist, song}, onStep)` → describe_track, find_similar_tracks (song only), find_similar_artists; returns summarized text + `measured` {bpm, key}, which override Gemini's values.
+4. `buildPrompt({artist, song, topic, lyrics, blocks, reference, hasAudio})` → `generateSunoPrompt({..., youtubeUrl, audio, signal, onText})` streams via `streamGenerateContent?alt=sse`. Attached audio goes inline (`inlineData`, ≤ 14 MB) or via Gemini Files API (`uploadAudioFile`, > 14 MB, deleted in `finally`). If a YouTube URL is rejected with 400/403, Blueprint calls `resolveAlternateYouTubeVideos` (Gemini `google_search` grounding + YouTube oEmbed verification) and retries up to 2 public `youtube.com` alternates before falling back to text-only. Each chunk → `parseSunoText` + `applyCounts` → re-render. Stop aborts and keeps partial text.
 5. Final: `fitStylePrompt(style)` trims to STYLE_PROMPT_MAX at a sentence boundary; `meterCheck` compares lyrics to the target meter.
 
 ## Conventions & guardrails
 - Song spec (format: gp-songtools/toolsmenu `songspec/SPEC.md`): Blueprint owns only Style, Mozart AI style (`mozart-style`, the Hans 2.0 prompt; library 1.3.0+), Structure, Stems, Sound (shared with the person, library 1.4.0+; ≤ SOUND_PROMPT_MAX 500; a Randomash file's unmarked Sound, `bpm_key_by: gp-randomash`, is replaced without asking), Reference (never sent to Suno) and, behind "Set the song's BPM and key", `bpm`/`key`/`bpm_key_by`. It only reads Idea, Lyrics and Analysis, and must work unchanged when they are missing. A save replaces all Blueprint sections from one run. To update the library, copy it from toolsmenu; `node toolsmenu/songspec/check-copies.js` checks the copies.
 - Gemini reply is plain text with markers (no JSON schema, so it can stream): `@@STYLE`, `@@MOZART` (one Hans 2.0 brief ≤ HANS_PROMPT_MAX, same element order), `@@TEMPO` (bpm:/key:), `@@STEMS` (`group || prompt`), `@@SOUND` (instrumental loop description ≤ SOUND_PROMPT_MAX), `@@STRUCTURE` (`name || bars || seconds || lines-or-#block || rhyme || meter || description || suno tag`), `@@LYRICS`, `@@END`. Changing a field means updating buildPrompt, parseSunoText and App rendering together.
 - Structure copy text (`formatStructure`) is a contract with Lyricpad (`gp-songtools/lyricpad`), which parses it: see `docs/structure-format.md`. Rhyme and syllables are one value per lyric line. Change the format only together with that doc and Lyricpad's parser.
-- YouTube Music input: `normalizeYouTubeUrl` → `fileData.fileUri` part + `mediaResolution: MEDIA_RESOLUTION_LOW`. Only YouTube links (Gemini can't fetch Spotify). Public tracks only.
+- Audio & YouTube input: YouTube links use `normalizeYouTubeUrl` → `fileData.fileUri` + `mediaResolution: MEDIA_RESOLUTION_LOW` (public tracks only; auto-falls back via `resolveAlternateYouTubeVideos`). Uploaded files & tab recordings (≤ 100 MB) use `inlineData` (≤ 14 MB) or Gemini Files API (> 14 MB) without `mediaResolution`.
 - `STYLE_PROMPT_MAX = 1000` (user's choice; do not raise). The style prompt never contains artist or song names (Suno rejects them).
 - Gemini REST: `v1beta`, key in the `?key=` query param (not a header). Model is discovered via ListModels; never hardcode a model id (gemini-2.5-flash was shut down 2026-10-16).
 - Errors: throw `GeminiError(msg, {retryable, busy, status, cancelled, partial})`. `busy` (503/429/timeout) → retry once, then next model from `fallbackModels`; never retry once text has streamed. Idle timeout 120 s between chunks.
@@ -60,7 +65,7 @@ public/changelog.html → static page that fetches and renders CHANGELOG.md; edi
 - Styling: Tailwind utility classes inline in JSX, dark slate palette, lucide-react icons. No CSS modules.
 - Naming: camelCase JS modules in `src/`, PascalCase only for components. Constants UPPER_SNAKE.
 - `CHANGELOG.md`: add an entry in the same commit as every user-facing change: today's date heading, newest first (reuse it if it's already at the top), items under Added / Changed / Fixed, plain user wording.
-- Cloudflare Web Analytics snippet sits before `</body>` in `index.html` and `public/changelog.html` (same token on all GP Song Tools); add it to any new page. Privacy & credits live on the suite page `gp-songtools.github.io/toolsmenu/privacy.html` (repo `gp-songtools/toolsmenu`), linked from the App footer; update it when changing what is sent, stored, or which libraries/services are used.
+- Cloudflare Web Analytics snippet sits before `</body>` in `index.html`, `public/help.html`, and `public/changelog.html` (same token on all GP Song Tools); add it to any new page. Privacy & credits live on the suite page `gp-songtools.github.io/toolsmenu/privacy.html` (repo `gp-songtools/toolsmenu`), linked from the App footer; update it when changing what is sent, stored, or which libraries/services are used.
 - Product name is **GP Blueprint** (trademark reasons): never put "Suno" in the product name, page title, header or logo. Describing compatibility ("Suno-ready", "for Suno") is fine. Internal identifiers (`generateSunoPrompt`, package name, `suno-mcp-proxy` worker) keep `suno`; users never see them. GitHub Pages does not redirect renamed repos, so the old address `/suno-style-creator/` is forwarded to `/gp-blueprint/` by the org root site (repo `gp-songtools/gp-songtools.github.io`: `suno-style-creator/index.html` and the `MOVED` map in `404.html`).
 - UI copy: plain, specific, user-facing ("Gemini is overloaded (HTTP 503)..."); no internal jargon.
 - Never commit API keys; the user pastes their Gemini key at runtime. It is stored only if they opt in with "Remember key on this device" (off by default; plain localStorage, shared with every page on gp-songtools.github.io).

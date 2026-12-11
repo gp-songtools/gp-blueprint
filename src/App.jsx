@@ -800,7 +800,10 @@ export default function App() {
           <a className="bp-brand" href="./" translate="no">
             <img src="blueprint-mark.svg" width="36" height="36" alt="" /> GP Blueprint
           </a>
-          <a href="changelog.html">Changelog</a>
+          <div className="flex items-center gap-5">
+            <a href="help.html">Help &amp; Guide</a>
+            <a href="changelog.html">Changelog</a>
+          </div>
         </nav>
       </header>
 
@@ -809,6 +812,16 @@ export default function App() {
           <div>
             <h1 id="page-title" className="bp-title">From reference to arrangement.</h1>
             <p>Start with an artist, or attach an audio file, browser tab recording, or YouTube link. Use Gemini to build a style prompt, arrangement and original lyrics, plus instrument prompts for Suno.</p>
+            <ol className="mt-4 space-y-1.5 text-sm text-slate-300 list-decimal pl-5 max-w-[52ch]">
+              <li>Paste your <a href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer" className="text-purple-300 underline hover:text-white">Gemini API key</a> below.</li>
+              <li>Enter an artist, paste a YouTube link, record a YouTube Music tab, or upload an audio file.</li>
+              <li>Press <strong className="text-slate-100">Generate Prompt</strong>, then copy any section or save to the song spec.</li>
+            </ol>
+            <p className="mt-3 text-sm">
+              <a href="help.html" className="text-purple-300 underline hover:text-white font-medium">Read the Help &amp; Guide</a>
+              <span className="text-slate-600 mx-2" aria-hidden="true">·</span>
+              <a href="help.html#extension" className="text-purple-300 underline hover:text-white">Chrome/Edge extension setup</a>
+            </p>
           </div>
           <aside className="bp-preview" aria-label="Example arrangement">
             <div className="bp-preview-head">
@@ -1692,6 +1705,7 @@ export default function App() {
         </div>
       </main>
       <footer className="bp-footer bp-shell">
+        <a href="help.html" className="underline">Help &amp; Guide</a>
         <a href="changelog.html" className="underline">Changelog</a>
         <a href="https://gp-songtools.github.io/toolsmenu/privacy.html" className="underline">Privacy &amp; credits</a>
       </footer>

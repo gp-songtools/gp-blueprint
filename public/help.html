@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="blueprint-mark.svg" type="image/svg+xml">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>GP Blueprint — Help &amp; Guide</title>
+<meta name="description" content="How to use GP Blueprint: quick start, YouTube Music recording, companion extension setup, outputs, and troubleshooting.">
+<meta name="theme-color" content="#0f0f23">
+<link rel="preload" href="fonts/righteous.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="blueprint-theme.css">
+<style>
+*, *::before, *::after { box-sizing: border-box; }
+main { padding-block: clamp(30px, 5vw, 64px) 60px; }
+.sub { color: var(--bp-muted); max-width: 64ch; margin: 14px 0 22px; }
+.nav-links { display: flex; align-items: center; gap: 4px 18px; flex-wrap: wrap; }
+.toc {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 28px;
+  padding: 0;
+  list-style: none;
+}
+.toc a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--bp-line);
+  background: var(--bp-panel);
+  color: var(--bp-ink);
+  font-size: .875rem;
+  text-decoration: none;
+}
+.toc a:hover { border-color: var(--bp-accent); color: var(--bp-accent); }
+.guide { max-width: 78ch; overflow-wrap: anywhere; }
+section { padding: 26px 0; border-top: 1px solid var(--bp-line); scroll-margin-top: 16px; }
+h2 {
+  margin: 0 0 12px;
+  font: 400 1.6rem/1.2 var(--bp-display);
+  color: var(--bp-ink);
+}
+h3 {
+  margin: 20px 0 8px;
+  font-size: 1.05rem;
+  font-weight: 600;
+  color: var(--bp-ink);
+}
+p { margin: 0 0 12px; color: #d3d4e7; }
+a { color: var(--bp-accent); text-underline-offset: .2em; }
+a:hover { color: var(--bp-ink); }
+code {
+  background: var(--bp-raised);
+  border-radius: 4px;
+  padding: 1px 5px;
+  font-size: .92em;
+  color: var(--bp-ink);
+}
+ul, ol { margin: 8px 0 14px; padding-left: 22px; color: #d3d4e7; }
+li { margin-bottom: 8px; }
+li::marker { color: var(--bp-accent); }
+.card {
+  background: var(--bp-panel);
+  border: 1px solid var(--bp-line);
+  border-radius: 12px;
+  padding: 16px 18px;
+  margin: 14px 0 18px;
+}
+.card h3 { margin-top: 0; }
+.tip {
+  background: color-mix(in srgb, var(--bp-accent) 10%, var(--bp-panel));
+  border: 1px solid color-mix(in srgb, var(--bp-accent) 35%, var(--bp-line));
+  border-radius: 10px;
+  padding: 12px 15px;
+  margin: 12px 0 16px;
+  font-size: .9375rem;
+}
+.btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 10px 16px;
+  border-radius: 8px;
+  background: var(--bp-action);
+  color: var(--bp-action-ink);
+  font-weight: 600;
+  font-size: .9375rem;
+  text-decoration: none;
+  margin: 6px 0 12px;
+}
+.btn:hover { background: #67e495; color: var(--bp-action-ink); }
+.grid {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  margin: 14px 0 18px;
+}
+.grid .card { margin: 0; }
+.badge {
+  display: inline-block;
+  font-size: .75rem;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--bp-raised);
+  color: #86efac;
+  margin-bottom: 8px;
+}
+footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 20px;
+  padding-bottom: 36px;
+  color: var(--bp-muted);
+  font-size: .875rem;
+}
+footer a { display: inline-flex; min-height: 44px; align-items: center; color: var(--bp-muted); }
+footer a:hover { color: var(--bp-ink); }
+</style>
+</head>
+<body>
+<a class="bp-skip" href="#guide">Skip to guide</a>
+<header class="bp-header">
+  <nav class="bp-nav bp-shell" aria-label="Site">
+    <a class="bp-brand" href="./" translate="no"><img src="blueprint-mark.svg" width="36" height="36" alt=""> GP Blueprint</a>
+    <div class="nav-links">
+      <a href="./">Open workspace</a>
+      <a href="changelog.html">Changelog</a>
+    </div>
+  </nav>
+</header>
+
+<main class="bp-shell" id="guide" tabindex="-1">
+  <h1 class="bp-title">Help &amp; Guide</h1>
+  <p class="sub">How to turn a reference artist, YouTube Music track, or audio file into Suno &amp; Mozart AI style prompts, stem prompts, song structure, and original lyrics.</p>
+
+  <ul class="toc" aria-label="On this page">
+    <li><a href="#quick-start">Quick start</a></li>
+    <li><a href="#audio">Letting Gemini listen to audio</a></li>
+    <li><a href="#extension">Chrome / Edge extension</a></li>
+    <li><a href="#outputs">Understanding outputs</a></li>
+    <li><a href="#mcp-spec">MusicAtlas &amp; Song spec</a></li>
+    <li><a href="#troubleshooting">Troubleshooting</a></li>
+  </ul>
+
+  <div class="guide">
+    <section id="quick-start">
+      <h2>1. Quick start</h2>
+      <ol>
+        <li><strong>Paste your Gemini API key.</strong> Get a free key from <a href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer">Google AI Studio</a> and paste it into <strong>Gemini API Key</strong>. Blueprint automatically picks the newest available Flash model. (Your key goes straight from your browser to Google.)</li>
+        <li><strong>Give Blueprint a reference.</strong> Enter an <strong>Artist Name</strong> (and optional <strong>Song Title</strong>), or attach audio directly via a <strong>YouTube link</strong>, <strong>Record tab audio</strong>, or <strong>Upload audio file</strong>. Artist Name is optional whenever audio is attached.</li>
+        <li><strong>Optional: paste reference lyrics &amp; topic.</strong> Pasting the reference song’s lyrics lets Blueprint count exact lines and syllables locally so Gemini matches the real meter and rhyme scheme without copying any lyrics.</li>
+        <li><strong>Press Generate Prompt.</strong> Results stream live. Copy individual sections or click <strong>Save to song spec</strong> to share them with other GP Song Tools.</li>
+      </ol>
+    </section>
+
+    <section id="audio">
+      <h2>2. Letting Gemini listen to a song</h2>
+      <p>Without audio, Gemini estimates style and structure from its knowledge (plus MusicAtlas measurements when enabled). Giving Gemini the actual recording dramatically improves instrumentation, vocal timbre, dynamics, and section timings.</p>
+
+      <div class="grid">
+        <div class="card">
+          <span class="badge">Fastest</span>
+          <h3>YouTube Link</h3>
+          <p>Paste a public <code>youtube.com</code>, <code>youtu.be</code>, or <code>music.youtube.com</code> link. If Gemini refuses a YouTube Music album track, Blueprint automatically searches for a verified public <code>youtube.com</code> video of the same song and retries.</p>
+        </div>
+        <div class="card">
+          <span class="badge">Works with YouTube Music</span>
+          <h3>Record tab audio</h3>
+          <p>Works with any song you can play while logged into YouTube Music, Spotify, or SoundCloud in a desktop browser—no server or cookies required.</p>
+        </div>
+        <div class="card">
+          <span class="badge">Lossless / Local</span>
+          <h3>Upload audio file</h3>
+          <p>Pick or drag-and-drop an MP3, WAV, M4A, FLAC, OGG, AAC, AIFF, or WebM file (up to 100 MB). Files over 14 MB upload automatically via Gemini’s Files API and are deleted right after the run.</p>
+        </div>
+      </div>
+
+      <h3>Hands-free tab recording (no extension needed)</h3>
+      <ol>
+        <li>Paste a <code>music.youtube.com</code> link in <strong>YouTube Link</strong> (or open the song in another browser tab).</li>
+        <li>Click <strong>Open YouTube tab</strong> so Blueprint can automatically close that tab when recording finishes (cutting off YouTube Music’s autoplay queue).</li>
+        <li>Click <strong>Look up length</strong> (or type <code>m:ss</code> in <strong>Auto-stop after</strong>). The countdown starts only once audio is detected, not while the tab is loading. Keep <strong>Stop on 3s silence</strong> checked as a backup.</li>
+        <li>Optional: tick <strong>Auto-generate when done</strong> so Gemini starts automatically the moment recording finishes.</li>
+        <li>Click <strong>Record tab audio</strong>, choose the YouTube Music tab in the browser picker, and make sure <strong>“Also share tab audio”</strong> is enabled.</li>
+      </ol>
+      <div class="tip">
+        <strong>Tip:</strong> While recording, a live green level bar confirms audio is arriving. When it finishes, you can preview the clip right inside Blueprint before generating.
+      </div>
+    </section>
+
+    <section id="extension">
+      <h2>3. Chrome / Edge companion extension</h2>
+      <p>Normal web pages cannot read YouTube Music’s player state due to browser security. If you want <strong>exact song-end detection</strong>—immune to YouTube Music queues, custom edits, and pre-roll ads—install the lightweight <strong>GP Blueprint Companion</strong> extension (Chromium browsers: Chrome, Edge, Brave, Arc).</p>
+
+      <a class="btn" href="gp-blueprint-companion.zip" download="gp-blueprint-companion.zip">Download GP Blueprint Companion (.zip)</a>
+
+      <h3>Install in 30 seconds</h3>
+      <ol>
+        <li>Unzip <code>gp-blueprint-companion.zip</code>.</li>
+        <li>Open <code>chrome://extensions</code> (or <code>edge://extensions</code>) and switch on <strong>Developer mode</strong> (top right).</li>
+        <li>Click <strong>Load unpacked</strong> and pick the unzipped <code>gp-blueprint-companion</code> folder, then refresh GP Blueprint. You’ll see a green <strong>Extension connected</strong> badge in Reference Audio.</li>
+      </ol>
+
+      <h3>Two hands-free ways to use the extension</h3>
+      <ul>
+        <li><strong>1-click from YouTube Music (no share dialog):</strong> Open any song on <code>music.youtube.com</code>, click the <strong>GP Blueprint Companion</strong> toolbar icon, and click <strong>Record song &amp; send to GP Blueprint</strong>. It restarts the song at <code>0:00</code> (optional), keeps audio audible, pauses and stops the exact moment the song ends or the queue tries to advance, and sends the audio plus artist, title, and link straight into GP Blueprint.</li>
+        <li><strong>From GP Blueprint:</strong> Paste a YouTube Music link and click <strong>Open &amp; record with extension</strong>. Pick the newly opened tab in Chrome’s share prompt; the extension tracks live song progress (<code>current / total</code>), stops recording at the exact finish, closes the YouTube Music tab, and returns focus to GP Blueprint.</li>
+      </ul>
+    </section>
+
+    <section id="outputs">
+      <h2>4. What each output is for</h2>
+      <ul>
+        <li><strong>Suno Style Prompt (≤ 1,000 chars):</strong> Genre, era, tempo, key, instrumentation, vocal delivery, arrangement arc, and mix/production—written with zero artist or song names so Suno accepts it cleanly.</li>
+        <li><strong>Mozart AI Prompt · Hans 2.0 (≤ 1,000 chars):</strong> Front-loaded creative brief ordered for Hans 2.0 (genre first, mood, instruments, vocals, BPM/key, closing imagery).</li>
+        <li><strong>Stem Layer Prompts:</strong> One isolated prompt per instrument group (Drums, Bass, Guitars, Keys, Vocals, etc.) for generating individual stems in Suno.</li>
+        <li><strong>Loop (Sound) (≤ 500 chars):</strong> One repeating instrumental groove for Suno’s Sounds &amp; Loops tool.</li>
+        <li><strong>Song Structure &amp; Meter:</strong> Section-by-section bars, seconds, line counts (highlighted in green when counted from pasted lyrics), rhyme scheme, syllable meter, and pipe-separated Suno tags (<code>[CHORUS|euphoric|...]</code>). The Copy format is parsed directly by <a href="https://github.com/gp-songtools/lyricpad" target="_blank" rel="noreferrer">Lyricpad</a>.</li>
+        <li><strong>Sample Lyrics:</strong> Original lyrics written to match the structure and syllable counts. Use <strong>Copy Lyrics</strong> for Suno or <strong>Copy for Mozart</strong> for plain section tags under Mozart’s 3,000-character limit.</li>
+      </ul>
+    </section>
+
+    <section id="mcp-spec">
+      <h2>5. MusicAtlas MCP &amp; Song spec</h2>
+      <ul>
+        <li><strong>Ground with MCP audio analysis (MusicAtlas):</strong> Enabled by default. When an artist (and song) are entered, Blueprint queries MusicAtlas for measured BPM, key, loudness, intensity, density, and similar tracks/artists. Measured BPM and key override Gemini’s estimates and are labelled in green.</li>
+        <li><strong>Song spec panel:</strong> Shared locally across GP Song Tools in your browser. Blueprint can pull in a topic from <strong>Idea Wizard</strong>, lyrics from <strong>Lyricpad</strong>, or audio analysis from <strong>Earprint</strong>, and <strong>Save to song spec</strong> writes Blueprint’s Style, Mozart AI style, Structure, Stems, Sound, Reference, and optional BPM/key back into the shared file.</li>
+      </ul>
+    </section>
+
+    <section id="troubleshooting">
+      <h2>6. Troubleshooting &amp; privacy</h2>
+      <ul>
+        <li><strong>“Gemini can’t open this YouTube Music track”:</strong> Gemini’s backend can only fetch public, unrestricted YouTube videos and often rejects YouTube Music Art Tracks. Blueprint automatically searches for a public <code>youtube.com</code> video; if none work, use <strong>Record tab audio</strong>, the <strong>Companion extension</strong>, or <strong>Upload audio file</strong>.</li>
+        <li><strong>“No audio was shared” when recording a tab:</strong> In Chrome/Edge’s share dialog, make sure you select a <em>Browser Tab</em> (not a Window) and toggle <strong>“Also share tab audio”</strong> on.</li>
+        <li><strong>Model busy (HTTP 429 / 503):</strong> Blueprint automatically retries once and then falls back to the next newest Flash model for your key.</li>
+        <li><strong>Privacy:</strong> GP Blueprint has no user accounts or database. Your Gemini API key is sent only to Google’s API (and stored in browser localStorage only if you check <em>Remember key on this device</em>). Audio files and tab recordings stay in your browser and go only to Gemini when you press Generate. See <a href="https://gp-songtools.github.io/toolsmenu/privacy.html">Privacy &amp; credits</a> for full details.</li>
+      </ul>
+    </section>
+  </div>
+</main>
+
+<footer class="bp-shell">
+  <a href="./" class="underline">Open workspace</a>
+  <a href="changelog.html" class="underline">Changelog</a>
+  <a href="https://gp-songtools.github.io/toolsmenu/privacy.html" class="underline">Privacy &amp; credits</a>
+</footer>
+<!-- Cloudflare Web Analytics --><script type='module' src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "2c5b0c69f74b496998f02d0e1f651bd5"}'></script><!-- End Cloudflare Web Analytics -->
+</body>
+</html>

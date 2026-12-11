@@ -6,6 +6,7 @@ All notable changes to GP Blueprint (formerly Suno Style Creator), newest first.
 
 ### Added
 
+- **Help & Guide page (`help.html`)** and quick-start instructions at the top of the workspace, covering getting a Gemini API key, all ways to let Gemini listen to a song, installing the companion extension, output descriptions, and troubleshooting.
 - **Record tab audio** in the new Reference Audio section: play any song in a logged-in browser tab (such as YouTube Music), capture its audio directly in the browser with a live level meter, preview it, and let Gemini listen to it for style, stems, and song structure.
 - **Hands-free recording controls**: **Open YouTube tab** (auto-closes the tab when recording finishes), **Auto-stop after `m:ss`** with **Look up length** (countdown starts only when music begins playing), **Stop on 3s silence**, and **Auto-generate when done**.
 - **GP Blueprint Companion Chrome/Edge extension** (`gp-blueprint-companion.zip`, downloadable directly from the Reference Audio section): optional Manifest V3 browser extension for exact song-end detection—even when YouTube Music queues a next track—supporting both **Open & record with extension** from GP Blueprint and 1-click toolbar capture directly from a YouTube Music tab with no share picker.
