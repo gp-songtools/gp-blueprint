@@ -7,6 +7,8 @@ import {
   validateAudioFile,
   formatBytes,
   blobToBase64,
+  base64ToBlob,
+  createAutoStopTracker,
 } from '../src/audio.js';
 import { buildPrompt, generateSunoPrompt } from '../src/gemini.js';
 
@@ -37,13 +39,42 @@ test('validateAudioFile accepts supported audio and rejects empty, oversized, or
   assert.equal(validateAudioFile({ name: 'doc.pdf', type: 'application/pdf', size: 500 }).ok, false);
 });
 
-test('formatBytes and blobToBase64 produce expected output', async () => {
+test('formatBytes, blobToBase64, and base64ToBlob round-trip cleanly', async () => {
   assert.equal(formatBytes(512), '512 B');
   assert.equal(formatBytes(2048), '2 KB');
   assert.equal(formatBytes(2.5 * 1024 * 1024), '2.5 MB');
 
   const blob = new Blob(['hello audio'], { type: 'audio/webm' });
-  assert.equal(await blobToBase64(blob), Buffer.from('hello audio').toString('base64'));
+  const b64 = await blobToBase64(blob);
+  assert.equal(b64, Buffer.from('hello audio').toString('base64'));
+  const back = base64ToBlob(b64, 'audio/webm');
+  assert.equal(back.type, 'audio/webm');
+  assert.equal(await back.text(), 'hello audio');
+});
+
+test('createAutoStopTracker starts duration countdown only after audio begins and detects trailing silence', () => {
+  const t = createAutoStopTracker({ maxDurationSec: 30, silenceStopSec: 3, minPlaySec: 10, tailBufferSec: 1 });
+  // Silent while waiting for playback to begin: countdown must not start.
+  assert.equal(t.sample(0.001, 0).heardSound, false);
+  assert.equal(t.sample(0.001, 20000).stopReason, '');
+  // Audio starts at t=25s.
+  const started = t.sample(0.1, 25000);
+  assert.equal(started.heardSound, true);
+  assert.equal(started.stopReason, '');
+  // Brief silence before minPlaySec (10s) does not stop.
+  assert.equal(t.sample(0.001, 26000).stopReason, '');
+  assert.equal(t.sample(0.001, 30000).stopReason, '');
+  // Music resumes -> silence resets.
+  assert.equal(t.sample(0.2, 32000).silenceSec, 0);
+  // After minPlaySec (35s+), 3s of silence stops with 'silence'.
+  assert.equal(t.sample(0.001, 36000).stopReason, '');
+  assert.equal(t.sample(0.001, 39000).stopReason, 'silence');
+
+  // Duration stop test without silence stop.
+  const d = createAutoStopTracker({ maxDurationSec: 20, silenceStopSec: 0, tailBufferSec: 1 });
+  d.sample(0.1, 1000);
+  assert.equal(d.sample(0.1, 21000).stopReason, '');
+  assert.equal(d.sample(0.1, 22000).stopReason, 'duration');
 });
 
 test('buildPrompt handles audio-only runs without an artist name', () => {

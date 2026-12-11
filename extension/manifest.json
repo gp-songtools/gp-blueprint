@@ -1,0 +1,45 @@
+{
+  "manifest_version": 3,
+  "name": "GP Blueprint Companion",
+  "version": "1.0.0",
+  "description": "Hands-free YouTube Music audio capture with exact song-end detection for GP Blueprint.",
+  "permissions": [
+    "tabCapture",
+    "offscreen",
+    "tabs",
+    "activeTab"
+  ],
+  "host_permissions": [
+    "https://music.youtube.com/*",
+    "https://www.youtube.com/*",
+    "https://gp-songtools.github.io/*",
+    "http://localhost:*/*",
+    "http://127.0.0.1:*/*"
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "GP Blueprint Companion"
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://music.youtube.com/*",
+        "https://www.youtube.com/*"
+      ],
+      "js": ["ytm-watcher.js"],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://gp-songtools.github.io/gp-blueprint*",
+        "http://localhost:*/*",
+        "http://127.0.0.1:*/*"
+      ],
+      "js": ["blueprint-bridge.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

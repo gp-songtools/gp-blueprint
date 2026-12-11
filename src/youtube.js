@@ -189,3 +189,79 @@ export async function resolveAlternateYouTubeVideos({
   const valid = checked.filter((c) => c && matchesTrack(c, track));
   return rankAlternateVideos(valid).slice(0, limit);
 }
+
+const ITUNES_API = 'https://itunes.apple.com/search';
+const ITUNES_TIMEOUT_MS = 5000;
+
+/**
+ * Parse a user-entered duration string like "3:45", "03:45", or "225" into whole
+ * seconds, or 0 if empty/invalid. Caps at 1 hour (3600s).
+ */
+export function parseDurationInput(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return 0;
+  const mmss = s.match(/^(\d{1,2}):(\d{2})$/);
+  if (mmss) {
+    const mins = Number(mmss[1]);
+    const secs = Number(mmss[2]);
+    if (secs >= 60) return 0;
+    const total = mins * 60 + secs;
+    return total > 0 && total <= 3600 ? total : 0;
+  }
+  if (/^\d{1,4}$/.test(s)) {
+    const total = Number(s);
+    return total > 0 && total <= 3600 ? total : 0;
+  }
+  return 0;
+}
+
+/** Format whole seconds as "m:ss" (or '' if <= 0). */
+export function formatDurationInput(seconds) {
+  const n = Math.round(Number(seconds) || 0);
+  if (n <= 0) return '';
+  return `${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}`;
+}
+
+/**
+ * Best-effort lookup of a song's studio duration via YouTube oEmbed (to infer
+ * title/artist from a link if needed) + the free CORS-enabled iTunes Search API.
+ * Returns { durationSec, title, artist } or null.
+ */
+export async function lookupTrackDuration({ youtubeUrl = '', artist = '', song = '', signal } = {}) {
+  let track = { artist: artist.trim(), song: song.trim() };
+  if ((!track.artist || !track.song) && youtubeUrl) {
+    const meta = await fetchYouTubeMeta(youtubeUrl, signal);
+    if (meta) track = parseTrackFromMeta(meta, track);
+  }
+  const term = [track.artist, track.song].filter(Boolean).join(' ').trim();
+  if (!term) return null;
+
+  const controller = new AbortController();
+  const onAbort = () => controller.abort();
+  signal?.addEventListener('abort', onAbort, { once: true });
+  const timer = setTimeout(() => controller.abort(), ITUNES_TIMEOUT_MS);
+  try {
+    const res = await fetch(
+      `${ITUNES_API}?term=${encodeURIComponent(term)}&entity=song&limit=5`,
+      { signal: controller.signal },
+    );
+    if (!res.ok) return null;
+    const data = await res.json();
+    const results = Array.isArray(data?.results) ? data.results : [];
+    const match = results.find((r) => (
+      r?.trackTimeMillis > 10000 &&
+      matchesTrack({ title: r.trackName, author: r.artistName }, track)
+    ));
+    if (!match) return null;
+    return {
+      durationSec: Math.round(match.trackTimeMillis / 1000),
+      title: match.trackName || track.song,
+      artist: match.artistName || track.artist,
+    };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', onAbort);
+  }
+}

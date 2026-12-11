@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>GP Blueprint Companion</title>
+  <style>
+    :root { color-scheme: dark; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      width: 320px;
+      padding: 16px;
+      background: #0f0f23;
+      color: #f8fafc;
+      font: 13px/1.5 system-ui, -apple-system, sans-serif;
+    }
+    h1 {
+      margin: 0 0 4px;
+      font-size: 15px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 999px;
+      background: #22c55e;
+      display: inline-block;
+    }
+    .dot.rec { background: #ef4444; animation: pulse 1.2s infinite; }
+    @keyframes pulse { 50% { opacity: 0.35; } }
+    .sub { margin: 0 0 12px; color: #94a3b8; font-size: 12px; }
+    .card {
+      background: #1b1b30;
+      border: 1px solid #334155;
+      border-radius: 10px;
+      padding: 12px;
+      margin-bottom: 12px;
+    }
+    .track { font-weight: 600; color: #f8fafc; word-break: break-word; }
+    .artist { color: #cbd5e1; font-size: 12px; margin-top: 2px; }
+    .meta { color: #94a3b8; font-size: 12px; margin-top: 6px; font-variant-numeric: tabular-nums; }
+    label {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin: 8px 0;
+      color: #cbd5e1;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    input[type="checkbox"] { accent-color: #a78bfa; }
+    .btn {
+      width: 100%;
+      padding: 10px 12px;
+      border: 0;
+      border-radius: 8px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn-primary { background: #22c55e; color: #0f172a; }
+    .btn-primary:hover { background: #4ade80; }
+    .btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
+    .btn-row { display: flex; gap: 8px; }
+    .btn-secondary {
+      background: #1e293b;
+      color: #e2e8f0;
+      border: 1px solid #475569;
+    }
+    .btn-secondary:hover { background: #334155; }
+    .err {
+      margin-top: 10px;
+      padding: 8px 10px;
+      border-radius: 8px;
+      background: rgba(127, 29, 29, 0.35);
+      border: 1px solid rgba(239, 68, 68, 0.45);
+      color: #fecaca;
+      font-size: 12px;
+    }
+    .link {
+      display: inline-block;
+      margin-top: 8px;
+      color: #aaa6fa;
+      text-decoration: underline;
+      font-size: 12px;
+    }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <h1><span id="status-dot" class="dot"></span> GP Blueprint Companion</h1>
+  <p class="sub" id="subtitle">Checking active tab…</p>
+
+  <div id="view-ytm" hidden>
+    <div class="card">
+      <div class="track" id="track-title">No song loaded</div>
+      <div class="artist" id="track-artist"></div>
+      <div class="meta" id="track-time"></div>
+    </div>
+
+    <div id="idle-controls">
+      <label><input type="checkbox" id="opt-restart" checked /> Restart song from 0:00</label>
+      <label><input type="checkbox" id="opt-autogen" /> Auto-generate in GP Blueprint when done</label>
+      <button id="btn-start" class="btn btn-primary" type="button">Record song &amp; send to GP Blueprint</button>
+    </div>
+
+    <div id="rec-controls" hidden>
+      <p class="sub" id="rec-note">Recording until the song finishes (stops automatically before the next queued track)…</p>
+      <div class="btn-row">
+        <button id="btn-stop" class="btn btn-primary" type="button">Stop &amp; send now</button>
+        <button id="btn-cancel" class="btn btn-secondary" type="button">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="view-other" hidden>
+    <div class="card">
+      <p style="margin:0 0 6px;"><strong>Two hands-free ways to capture:</strong></p>
+      <ol style="margin:0; padding-left:18px; color:#cbd5e1; font-size:12px;">
+        <li style="margin-bottom:6px;">Open any song on <strong>YouTube Music</strong> and click this extension icon for 1-click capture with no share dialog.</li>
+        <li>Or paste a YouTube Music link in <strong>GP Blueprint</strong> and click <em>Open &amp; record with extension</em>.</li>
+      </ol>
+      <a class="link" href="https://gp-songtools.github.io/gp-blueprint/" target="_blank" rel="noreferrer">Open GP Blueprint</a>
+    </div>
+  </div>
+
+  <div id="error-box" class="err" hidden></div>
+  <script src="popup.js"></script>
+</body>
+</html>

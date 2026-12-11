@@ -6,6 +6,9 @@ import {
   matchesTrack,
   rankAlternateVideos,
   resolveAlternateYouTubeVideos,
+  parseDurationInput,
+  formatDurationInput,
+  lookupTrackDuration,
 } from '../src/youtube.js';
 
 test('parseTrackFromMeta infers missing artist and song and strips Topic/VEVO/official suffixes', () => {
@@ -108,6 +111,42 @@ test('resolveAlternateYouTubeVideos uses oEmbed + Gemini google_search grounding
       title: 'Daft Punk - One More Time (Official Video)',
       author: 'Daft Punk',
     }]);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+test('parseDurationInput and formatDurationInput handle m:ss, raw seconds, and invalid values', () => {
+  assert.equal(parseDurationInput('3:45'), 225);
+  assert.equal(parseDurationInput('05:20'), 320);
+  assert.equal(parseDurationInput('210'), 210);
+  assert.equal(parseDurationInput('3:75'), 0);
+  assert.equal(parseDurationInput(''), 0);
+  assert.equal(parseDurationInput('abc'), 0);
+  assert.equal(formatDurationInput(320), '5:20');
+  assert.equal(formatDurationInput(0), '');
+});
+
+test('lookupTrackDuration infers title from oEmbed and matches duration via iTunes Search API', async () => {
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    const s = String(url);
+    if (s.includes('youtube.com/oembed')) {
+      return new Response(JSON.stringify({ title: 'One More Time', author_name: 'Daft Punk - Topic' }), { status: 200 });
+    }
+    if (s.includes('itunes.apple.com/search')) {
+      return new Response(JSON.stringify({
+        results: [
+          { trackName: 'Unrelated Song', artistName: 'Other', trackTimeMillis: 180000 },
+          { trackName: 'One More Time', artistName: 'Daft Punk', trackTimeMillis: 320357 },
+        ],
+      }), { status: 200 });
+    }
+    return new Response('Not found', { status: 404 });
+  };
+  try {
+    const hit = await lookupTrackDuration({ youtubeUrl: 'https://www.youtube.com/watch?v=AAAAAAAAAAA' });
+    assert.deepEqual(hit, { durationSec: 320, title: 'One More Time', artist: 'Daft Punk' });
   } finally {
     globalThis.fetch = origFetch;
   }

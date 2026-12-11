@@ -103,6 +103,70 @@ export async function blobToBase64(blob) {
   return btoa(binary);
 }
 
+/** Convert a base64 string (without a data: URL prefix) back to a Blob. */
+export function base64ToBlob(base64, mimeType = 'audio/webm') {
+  if (typeof globalThis.Buffer === 'function' && typeof atob !== 'function') {
+    return new Blob([globalThis.Buffer.from(base64, 'base64')], { type: mimeType });
+  }
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return new Blob([bytes], { type: mimeType });
+}
+
+/**
+ * Pure state machine for hands-free auto-stop during tab audio recording.
+ * Starts the duration countdown only once real audio is detected, and stops
+ * on sustained silence after `minPlaySec` of playback.
+ */
+export function createAutoStopTracker({
+  maxDurationSec = 0,
+  silenceStopSec = 0,
+  minPlaySec = 10,
+  soundThreshold = 0.015,
+  silenceThreshold = 0.008,
+  tailBufferSec = 1,
+} = {}) {
+  let audioStartedAt = 0;
+  let silentSince = 0;
+
+  return {
+    /** Feed one audio level sample (0..1) at timestamp `nowMs`. Returns { stopReason, audioElapsedSec, remainingSec, silenceSec, heardSound }. */
+    sample(level, nowMs = Date.now()) {
+      if (!audioStartedAt && level >= soundThreshold) {
+        audioStartedAt = nowMs;
+      }
+      if (!audioStartedAt) {
+        return {
+          stopReason: '',
+          audioElapsedSec: 0,
+          remainingSec: maxDurationSec > 0 ? maxDurationSec : 0,
+          silenceSec: 0,
+          heardSound: false,
+        };
+      }
+
+      const audioElapsedSec = (nowMs - audioStartedAt) / 1000;
+      const remainingSec = maxDurationSec > 0 ? Math.max(0, Math.ceil(maxDurationSec + tailBufferSec - audioElapsedSec)) : 0;
+
+      if (level < silenceThreshold) {
+        if (!silentSince) silentSince = nowMs;
+      } else {
+        silentSince = 0;
+      }
+      const silenceSec = silentSince ? (nowMs - silentSince) / 1000 : 0;
+
+      if (maxDurationSec > 0 && audioElapsedSec >= maxDurationSec + tailBufferSec) {
+        return { stopReason: 'duration', audioElapsedSec, remainingSec: 0, silenceSec, heardSound: true };
+      }
+      if (silenceStopSec > 0 && audioElapsedSec >= minPlaySec && silenceSec >= silenceStopSec) {
+        return { stopReason: 'silence', audioElapsedSec, remainingSec, silenceSec, heardSound: true };
+      }
+      return { stopReason: '', audioElapsedSec, remainingSec, silenceSec, heardSound: true };
+    },
+  };
+}
+
 /** Whether this browser can capture audio from another browser tab. */
 export function canCaptureTabAudio() {
   return (
@@ -126,9 +190,17 @@ export function pickRecorderMimeType() {
 
 /**
  * Start capturing audio from a browser tab (e.g. YouTube Music) using
- * getDisplayMedia + MediaRecorder. Returns a controller with stop() and cancel().
+ * getDisplayMedia + MediaRecorder. Supports optional hands-free auto-stop
+ * after a target song duration (starting when audio begins) and/or sustained
+ * silence. Returns a controller with stop() and cancel().
  */
-export async function startTabAudioCapture({ onLevel, onAutoStop } = {}) {
+export async function startTabAudioCapture({
+  maxDurationSec = 0,
+  silenceStopSec = 0,
+  onLevel,
+  onProgress,
+  onAutoStop,
+} = {}) {
   if (!canCaptureTabAudio()) {
     throw new Error('Tab audio recording is not supported in this browser. Use a desktop browser like Chrome or Edge, or upload an audio file instead.');
   }
@@ -171,38 +243,17 @@ export async function startTabAudioCapture({ onLevel, onAutoStop } = {}) {
   const startedAt = Date.now();
   let audioCtx = null;
   let meterTimer = null;
+  let fallbackTimer = null;
   let settled = false;
   let discarded = false;
+  let stopReason = 'manual';
 
   const cleanup = () => {
     if (meterTimer) { clearInterval(meterTimer); meterTimer = null; }
+    if (fallbackTimer) { clearTimeout(fallbackTimer); fallbackTimer = null; }
     if (audioCtx) { audioCtx.close().catch(() => {}); audioCtx = null; }
     displayStream.getTracks().forEach((t) => t.stop());
   };
-
-  // Optional live level meter so the user can verify audio is flowing from the shared tab.
-  if (onLevel && typeof AudioContext !== 'undefined') {
-    try {
-      audioCtx = new AudioContext();
-      const source = audioCtx.createMediaStreamSource(audioStream);
-      const analyser = audioCtx.createAnalyser();
-      analyser.fftSize = 256;
-      source.connect(analyser);
-      const data = new Uint8Array(analyser.frequencyBinCount);
-      meterTimer = setInterval(() => {
-        analyser.getByteTimeDomainData(data);
-        let sum = 0;
-        for (let i = 0; i < data.length; i++) {
-          const v = (data[i] - 128) / 128;
-          sum += v * v;
-        }
-        const rms = Math.sqrt(sum / data.length);
-        onLevel(Math.min(1, rms * 3.2));
-      }, 90);
-    } catch {
-      // Meter is optional; never fail recording if AudioContext is blocked.
-    }
-  }
 
   recorder.ondataavailable = (e) => {
     if (e.data && e.data.size > 0) chunks.push(e.data);
@@ -219,7 +270,7 @@ export async function startTabAudioCapture({ onLevel, onAutoStop } = {}) {
       const blob = new Blob(chunks, { type: rawType });
       const mimeType = normalizeAudioMime(rawType, 'recording.webm') || 'audio/webm';
       const durationSec = Math.max(1, Math.round((Date.now() - startedAt) / 1000));
-      resolve({ blob, mimeType, durationSec, label });
+      resolve({ blob, mimeType, durationSec, label, stopReason });
     };
     recorder.onerror = (e) => {
       cleanup();
@@ -227,10 +278,10 @@ export async function startTabAudioCapture({ onLevel, onAutoStop } = {}) {
     };
   });
 
-  // If the user clicks the browser's own "Stop sharing" button, keep the recorded audio.
-  const handleTrackEnded = () => {
+  const triggerAutoStop = (reason) => {
     if (settled) return;
     settled = true;
+    stopReason = reason;
     if (recorder.state !== 'inactive') {
       try { recorder.stop(); } catch { /* already stopped */ }
     }
@@ -238,14 +289,54 @@ export async function startTabAudioCapture({ onLevel, onAutoStop } = {}) {
       if (clip && !discarded) onAutoStop?.(clip);
     }).catch(() => {});
   };
+
+  // Live level meter + hands-free auto-stop tracker (duration countdown + silence detection).
+  const tracker = createAutoStopTracker({ maxDurationSec, silenceStopSec });
+  let meterActive = false;
+  if ((onLevel || maxDurationSec > 0 || silenceStopSec > 0) && typeof AudioContext !== 'undefined') {
+    try {
+      audioCtx = new AudioContext();
+      const source = audioCtx.createMediaStreamSource(audioStream);
+      const analyser = audioCtx.createAnalyser();
+      analyser.fftSize = 256;
+      source.connect(analyser);
+      const data = new Uint8Array(analyser.frequencyBinCount);
+      meterActive = true;
+      meterTimer = setInterval(() => {
+        analyser.getByteTimeDomainData(data);
+        let sum = 0;
+        for (let i = 0; i < data.length; i++) {
+          const v = (data[i] - 128) / 128;
+          sum += v * v;
+        }
+        const rms = Math.sqrt(sum / data.length);
+        const level = Math.min(1, rms * 3.2);
+        onLevel?.(level);
+        const state = tracker.sample(level, Date.now());
+        onProgress?.(state);
+        if (state.stopReason) triggerAutoStop(state.stopReason);
+      }, 90);
+    } catch {
+      // Meter is optional; fall back to plain duration timer if AudioContext is blocked.
+    }
+  }
+  if (!meterActive && maxDurationSec > 0) {
+    fallbackTimer = setTimeout(() => triggerAutoStop('duration'), (maxDurationSec + 1) * 1000);
+  }
+
+  // If the user clicks the browser's own "Stop sharing" button, keep the recorded audio.
+  const handleTrackEnded = () => triggerAutoStop('ended');
   displayStream.getTracks().forEach((t) => t.addEventListener('ended', handleTrackEnded, { once: true }));
 
   recorder.start(1000);
 
   return {
     label,
-    stop() {
-      settled = true;
+    stop(reason = 'manual') {
+      if (!settled) {
+        settled = true;
+        stopReason = reason;
+      }
       if (recorder.state !== 'inactive') recorder.stop();
       return stoppedPromise;
     },

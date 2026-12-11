@@ -1,12 +1,13 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
-import { Mic2, Disc, Copy, Check, Sparkles, AlertCircle, Loader2, Play, FileText, MessageSquare, Key, Plug, Radio, Users, ChevronDown, Layers, ListMusic, Eraser, ClipboardList, Headphones, Square, Save, Repeat, Upload, X, FileAudio, Volume2 } from 'lucide-react';
+import { Mic2, Disc, Copy, Check, Sparkles, AlertCircle, Loader2, Play, FileText, MessageSquare, Key, Plug, Radio, Users, ChevronDown, Layers, ListMusic, Eraser, ClipboardList, Headphones, Square, Save, Repeat, Upload, X, FileAudio, Volume2, ExternalLink, Clock } from 'lucide-react';
 import { DEFAULT_MCP_URL, DIRECT_MUSICATLAS_URL } from './mcpConfig';
 
 // The MCP SDK is loaded on demand so it doesn't weigh down the first page load.
 const loadMcp = () => import('./mcp');
 import { listModels, pickDefaultModel, fallbackModels, linkInputs, buildPrompt, generateSunoPrompt, parseSunoText, normalizeYouTubeUrl, fitStylePrompt, STYLE_PROMPT_MAX, HANS_PROMPT_MAX, SOUND_PROMPT_MAX } from './gemini';
-import { AUDIO_ACCEPT, validateAudioFile, formatBytes, canCaptureTabAudio, startTabAudioCapture } from './audio';
-import { resolveAlternateYouTubeVideos } from './youtube';
+import { AUDIO_ACCEPT, validateAudioFile, formatBytes, canCaptureTabAudio, startTabAudioCapture, base64ToBlob } from './audio';
+import { resolveAlternateYouTubeVideos, lookupTrackDuration, parseDurationInput, formatDurationInput } from './youtube';
+import { connectExtensionBridge } from './extensionBridge';
 import { splitBlocks, applyCounts, sectionHeader, meterCheck, formatStructure, plainTags, formatDuration } from './lyrics';
 import { SongSpec, specInputs, usedSections, usedText, analysisBlock, bpmKeyNote, overwriteNotes, specWrite, canSaveMozart, canSaveSound } from './spec';
 
@@ -103,7 +104,7 @@ export default function App() {
   const [copiedSection, setCopiedSection] = useState(null);
   const [youtube, setYoutube] = useState(LINKED?.youtube || '');
   // Attached audio: either an uploaded file or a recording captured from a browser tab.
-  const [audioClip, setAudioClip] = useState(null); // { blob, mimeType, name, size, source: 'file' | 'tab', durationSec?, url }
+  const [audioClip, setAudioClip] = useState(null); // { blob, mimeType, name, size, source: 'file' | 'tab', durationSec?, stopNote?, url }
   const [audioError, setAudioError] = useState(null);
   const [dragOver, setDragOver] = useState(false);
   const [recording, setRecording] = useState(false);
@@ -112,9 +113,26 @@ export default function App() {
   const [recordLabel, setRecordLabel] = useState('');
   const [recordLevel, setRecordLevel] = useState(0);
   const [heardSound, setHeardSound] = useState(false);
+  const [recordRemainingSec, setRecordRemainingSec] = useState(0);
+  // Option A: hands-free pure-browser auto-stop controls.
+  const [autoStopInput, setAutoStopInput] = useState('');
+  const [durationLookupLoading, setDurationLookupLoading] = useState(false);
+  const [durationNote, setDurationNote] = useState('');
+  const [stopOnSilence, setStopOnSilence] = useState(true);
+  const [autoGenerate, setAutoGenerate] = useState(false);
+  // Option B: optional GP Blueprint Companion Chrome/Edge extension state.
+  const [extVersion, setExtVersion] = useState('');
+  const [extWatchActive, setExtWatchActive] = useState(false);
+  const [extProgress, setExtProgress] = useState(null);
+
   const recorderRef = useRef(null);
   const fileInputRef = useRef(null);
   const audioUrlRef = useRef(null);
+  const openedTabRef = useRef(null);
+  const extBridgeRef = useRef(null);
+  const autoGenerateRef = useRef(false);
+  const customKeyRef = useRef('');
+  const generateRef = useRef(null);
   const tabCaptureSupported = useMemo(() => canCaptureTabAudio(), []);
   const [status, setStatus] = useState(LINKED ? `Filled in from ${FROM_NAMES[LINKED.from] || 'a link'}. Add your Gemini key if needed, then press Generate Prompt.` : null); // "Done.", "Stopped." after a run
   const [showExample, setShowExample] = useState(true);
@@ -123,6 +141,9 @@ export default function App() {
   const [writing, setWriting] = useState(false); // Gemini has started sending text
   const [mcpStep, setMcpStep] = useState('');
   const abortRef = useRef(null);
+
+  useEffect(() => { autoGenerateRef.current = autoGenerate; }, [autoGenerate]);
+  useEffect(() => { customKeyRef.current = customKey; }, [customKey]);
 
   // The GP Song Tools song spec, shared with the other tools in this browser (see src/spec.js).
   const [specText, setSpecText] = useState(() => SongSpec.store.load());
@@ -151,9 +172,18 @@ export default function App() {
     return () => clearInterval(t);
   }, [recording]);
 
-  // Release any active recording stream or object URL on unmount.
+  const closeOpenedTab = () => {
+    try {
+      if (openedTabRef.current && !openedTabRef.current.closed) openedTabRef.current.close();
+    } catch { /* ignore cross-origin window close restrictions */ }
+    openedTabRef.current = null;
+  };
+
+  // Release any active recording stream, extension watch, or object URL on unmount.
   useEffect(() => () => {
     recorderRef.current?.cancel();
+    extBridgeRef.current?.stopWatch({ closeTab: false });
+    closeOpenedTab();
     if (audioUrlRef.current) URL.revokeObjectURL(audioUrlRef.current);
   }, []);
 
@@ -161,9 +191,11 @@ export default function App() {
     if (audioUrlRef.current) URL.revokeObjectURL(audioUrlRef.current);
     const url = URL.createObjectURL(next.blob);
     audioUrlRef.current = url;
-    setAudioClip({ ...next, url });
+    const attached = { ...next, url };
+    setAudioClip(attached);
     setAudioError(null);
     setValidation((v) => (v && (v.field === 'reference-artist' || v.field === 'audio-input') ? null : v));
+    return attached;
   };
 
   const removeAudioClip = () => {
@@ -192,68 +224,65 @@ export default function App() {
     });
   };
 
-  const beginTabRecording = async () => {
-    if (recording || loading) return;
-    setAudioError(null);
-    setValidation((v) => (v?.field === 'audio-input' ? null : v));
-    try {
-      const ctrl = await startTabAudioCapture({
-        onLevel: (lvl) => {
-          setRecordLevel(lvl);
-          if (lvl > 0.015) setHeardSound(true);
-        },
-        onAutoStop: (clip) => {
-          recorderRef.current = null;
-          setRecording(false);
-          setRecordLevel(0);
-          if (clip?.blob?.size) {
-            attachAudioClip({
-              blob: clip.blob,
-              mimeType: clip.mimeType,
-              name: `Tab recording · ${clip.label}`,
-              size: clip.blob.size,
-              durationSec: clip.durationSec,
-              source: 'tab',
-            });
-          } else {
-            setAudioError('No audio was captured before tab sharing ended.');
-          }
-        },
-      });
-      recorderRef.current = ctrl;
-      setRecordLabel(ctrl.label);
-      setRecordStartedAt(Date.now());
-      setRecordNow(Date.now());
-      setRecordLevel(0);
-      setHeardSound(false);
-      setRecording(true);
-    } catch (err) {
-      if (err?.cancelled) return;
-      setAudioError(err?.message || 'Could not start tab audio recording.');
+  const stopReasonText = (reason) => {
+    if (reason === 'extension-ended' || reason === 'track-changed') return 'Stopped automatically at song end';
+    if (reason === 'duration') return 'Stopped automatically at target length';
+    if (reason === 'silence') return 'Stopped automatically after 3s of silence';
+    return '';
+  };
+
+  const finalizeCapturedClip = (clip, { allowAutoGenerate = true, meta = null } = {}) => {
+    closeOpenedTab();
+    setExtWatchActive(false);
+    setExtProgress(null);
+    setRecordRemainingSec(0);
+    if (!clip?.blob?.size) {
+      setAudioError('No audio was captured. Make sure the song is playing in the shared tab.');
+      return;
+    }
+    const label = meta?.title
+      ? `${meta.title}${meta.artist ? ` — ${meta.artist}` : ''}`
+      : `Tab recording · ${clip.label}`;
+    const attached = attachAudioClip({
+      blob: clip.blob,
+      mimeType: clip.mimeType,
+      name: label,
+      size: clip.blob.size,
+      durationSec: clip.durationSec,
+      stopNote: stopReasonText(clip.stopReason),
+      source: 'tab',
+    });
+    const wantGen = allowAutoGenerate && (meta?.autoGenerate || autoGenerateRef.current);
+    if (wantGen) {
+      if (customKeyRef.current.trim()) {
+        setTimeout(() => {
+          generateRef.current?.({
+            overrideAudio: attached,
+            overrideArtist: meta?.artist,
+            overrideSong: meta?.title,
+            overrideYoutube: meta?.url,
+          });
+        }, 60);
+      } else {
+        setStatus('Audio captured. Paste your Gemini API key, then press Generate Prompt.');
+      }
     }
   };
 
-  const finishTabRecording = async () => {
+  const finishTabRecording = async (reason = 'manual', meta = null) => {
     const ctrl = recorderRef.current;
     if (!ctrl) return;
     recorderRef.current = null;
     setRecording(false);
     setRecordLevel(0);
+    extBridgeRef.current?.stopWatch({ closeTab: true });
     try {
-      const clip = await ctrl.stop();
-      if (clip?.blob?.size) {
-        attachAudioClip({
-          blob: clip.blob,
-          mimeType: clip.mimeType,
-          name: `Tab recording · ${clip.label}`,
-          size: clip.blob.size,
-          durationSec: clip.durationSec,
-          source: 'tab',
-        });
-      } else {
-        setAudioError('No audio was captured. Make sure the song is playing in the shared tab.');
-      }
+      const clip = await ctrl.stop(reason);
+      finalizeCapturedClip(clip, { allowAutoGenerate: reason !== 'manual' || autoGenerateRef.current, meta });
     } catch (err) {
+      closeOpenedTab();
+      setExtWatchActive(false);
+      setExtProgress(null);
       setAudioError(err?.message || 'Could not finish recording.');
     }
   };
@@ -262,9 +291,154 @@ export default function App() {
     const ctrl = recorderRef.current;
     recorderRef.current = null;
     ctrl?.cancel();
+    extBridgeRef.current?.stopWatch({ closeTab: true });
+    closeOpenedTab();
     setRecording(false);
     setRecordLevel(0);
     setHeardSound(false);
+    setRecordRemainingSec(0);
+    setExtWatchActive(false);
+    setExtProgress(null);
+  };
+
+  // Connect to the optional GP Blueprint Companion Chrome/Edge extension if installed.
+  const finishRef = useRef(finishTabRecording);
+  useEffect(() => { finishRef.current = finishTabRecording; });
+
+  useEffect(() => {
+    const bridge = connectExtensionBridge({
+      onReady: ({ version }) => setExtVersion(version || '1.0.0'),
+      onProgress: (data) => {
+        setExtProgress(data);
+        if (data?.artist) setArtist((prev) => (prev.trim() ? prev : data.artist));
+        if (data?.title) setSong((prev) => (prev.trim() ? prev : data.title));
+      },
+      onSongEnded: (data) => {
+        if (recorderRef.current) {
+          finishRef.current(data?.reason === 'track-changed' ? 'track-changed' : 'extension-ended', data);
+        } else {
+          setExtWatchActive(false);
+          setExtProgress(null);
+        }
+      },
+      onAudioDelivered: (msg) => {
+        if (!msg?.base64) return;
+        const mimeType = msg.mimeType || 'audio/webm';
+        const blob = base64ToBlob(msg.base64, mimeType);
+        if (msg.artist) setArtist((prev) => (prev.trim() ? prev : msg.artist));
+        if (msg.title) setSong((prev) => (prev.trim() ? prev : msg.title));
+        if (msg.url) setYoutube((prev) => (prev.trim() ? prev : msg.url));
+        setStatus(`Received “${msg.title || 'YouTube Music recording'}” from GP Blueprint Companion.`);
+        finalizeCapturedClip(
+          {
+            blob,
+            mimeType,
+            durationSec: msg.durationSec || 1,
+            label: msg.title || 'YouTube Music',
+            stopReason: msg.stopReason === 'track-changed' ? 'track-changed' : 'extension-ended',
+          },
+          { allowAutoGenerate: true, meta: msg },
+        );
+      },
+      onError: (errMsg) => setAudioError(errMsg),
+    });
+    extBridgeRef.current = bridge;
+    return () => {
+      bridge.destroy();
+      extBridgeRef.current = null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const handleLookupDuration = async ({ silent = false } = {}) => {
+    const yt = normalizeYouTubeUrl(youtube);
+    if (!yt && !artist.trim() && !song.trim()) {
+      if (!silent) setDurationNote('Enter an artist/song or YouTube link first.');
+      return;
+    }
+    setDurationLookupLoading(true);
+    if (!silent) setDurationNote('');
+    try {
+      const hit = await lookupTrackDuration({ youtubeUrl: yt, artist, song });
+      if (hit?.durationSec) {
+        setAutoStopInput(formatDurationInput(hit.durationSec));
+        setDurationNote(`Found ${formatDurationInput(hit.durationSec)} for “${hit.title}”.`);
+      } else if (!silent) {
+        setDurationNote('Length not found — enter m:ss manually or use 3s silence stop.');
+      }
+    } finally {
+      setDurationLookupLoading(false);
+    }
+  };
+
+  const openYouTubeTab = () => {
+    const raw = youtube.trim();
+    if (!normalizeYouTubeUrl(raw)) {
+      showValidation('youtube-link', 'Paste a YouTube or YouTube Music link first.');
+      return;
+    }
+    setAudioError(null);
+    const win = window.open(raw, 'gp-blueprint-yt');
+    if (win) openedTabRef.current = win;
+    if (!autoStopInput.trim()) handleLookupDuration({ silent: true });
+  };
+
+  const beginTabRecording = async ({ useExtensionWatch = false } = {}) => {
+    if (recording || loading) return;
+    setAudioError(null);
+    setValidation((v) => (v?.field === 'audio-input' ? null : v));
+
+    const rawYt = youtube.trim();
+    if (useExtensionWatch) {
+      if (!normalizeYouTubeUrl(rawYt)) {
+        showValidation('youtube-link', 'Paste a YouTube or YouTube Music link first.');
+        return;
+      }
+      extBridgeRef.current?.openAndWatch({ url: rawYt, restartFromZero: true });
+      setExtWatchActive(true);
+      setExtProgress(null);
+    }
+
+    const maxDurationSec = useExtensionWatch ? 0 : parseDurationInput(autoStopInput);
+    const silenceStopSec = useExtensionWatch ? 0 : (stopOnSilence ? 3 : 0);
+
+    try {
+      const ctrl = await startTabAudioCapture({
+        maxDurationSec,
+        silenceStopSec,
+        onLevel: (lvl) => {
+          setRecordLevel(lvl);
+          if (lvl > 0.015) setHeardSound(true);
+        },
+        onProgress: (state) => {
+          if (state.heardSound) setHeardSound(true);
+          if (maxDurationSec > 0) setRecordRemainingSec(state.remainingSec);
+        },
+        onAutoStop: (clip) => {
+          recorderRef.current = null;
+          setRecording(false);
+          setRecordLevel(0);
+          extBridgeRef.current?.stopWatch({ closeTab: true });
+          finalizeCapturedClip(clip, { allowAutoGenerate: true });
+        },
+      });
+      recorderRef.current = ctrl;
+      setRecordLabel(ctrl.label);
+      setRecordStartedAt(Date.now());
+      setRecordNow(Date.now());
+      setRecordLevel(0);
+      setHeardSound(false);
+      setRecordRemainingSec(maxDurationSec);
+      setRecording(true);
+    } catch (err) {
+      if (useExtensionWatch) {
+        extBridgeRef.current?.stopWatch({ closeTab: true });
+        setExtWatchActive(false);
+        setExtProgress(null);
+      }
+      if (err?.cancelled) return;
+      setAudioError(err?.message || 'Could not start tab audio recording.');
+    }
   };
 
   // Gemini model: discovered from the API so retired model names can't break the app.
@@ -343,13 +517,19 @@ export default function App() {
     <p id={`${field}-error`} role="alert" className="text-xs text-red-300">{validation.message}</p>
   );
 
-  const generatePrompt = async () => {
+  const generatePrompt = async (maybeOpts) => {
     if (loading) return;
-    if (recording) {
+    const opts = maybeOpts && !maybeOpts.nativeEvent ? maybeOpts : {};
+    const activeAudio = opts.overrideAudio ?? audioClip;
+    const artistValue = (opts.overrideArtist ?? artist).trim();
+    const songValue = (opts.overrideSong ?? song).trim();
+    const youtubeRaw = (opts.overrideYoutube ?? youtube).trim();
+
+    if (recording && !opts.overrideAudio) {
       showValidation('audio-input', 'Stop recording tab audio first, then press Generate Prompt.');
       return;
     }
-    if (!artist.trim() && !audioClip) {
+    if (!artistValue && !activeAudio) {
       showValidation('reference-artist', 'Please enter an artist name, or attach an audio file or tab recording.');
       return;
     }
@@ -357,8 +537,8 @@ export default function App() {
       showValidation('gemini-key', 'Please paste your Gemini API key.');
       return;
     }
-    const youtubeUrl = youtube.trim() ? normalizeYouTubeUrl(youtube) : '';
-    if (youtube.trim() && !youtubeUrl) {
+    const youtubeUrl = youtubeRaw ? normalizeYouTubeUrl(youtubeRaw) : '';
+    if (youtubeRaw && !youtubeUrl) {
       showValidation('youtube-link', 'Use a public YouTube link. Copy the link from the song’s Share menu.');
       return;
     }
@@ -379,7 +559,6 @@ export default function App() {
     setStartedAt(Date.now());
     setNow(Date.now());
 
-    const activeAudio = audioClip;
     const effectiveYoutube = activeAudio ? '' : youtubeUrl;
     let listenedYoutube = youtubeUrl;
     const clipLabel = activeAudio?.source === 'tab' ? 'recorded tab audio' : 'uploaded audio file';
@@ -388,23 +567,23 @@ export default function App() {
     const specUsed = usedSections(specIn, { topic, lyrics, analysis: useAnalysis });
     setSpecMsg(null);
     const blocks = pasted ? splitBlocks(pasted).slice(0, 40) : [];
-    const noAudioSource = song.trim() ? "Gemini's estimate from its knowledge of the song. Paste the lyrics for exact counts."
+    const noAudioSource = songValue ? "Gemini's estimate from its knowledge of the song. Paste the lyrics for exact counts."
       : 'Typical structure for this artist (no song given)';
     let source = blocks.length ? 'Lines and syllables (green) counted from your pasted lyrics. Section names, rhyme and tags by Gemini.'
       : activeAudio ? `Heard by Gemini from your ${clipLabel}. Paste the lyrics for exact line and syllable counts.`
       : effectiveYoutube ? 'Heard by Gemini from the YouTube recording. Paste the lyrics for exact line and syllable counts.'
-      : song.trim() ? "Gemini's estimate from its knowledge of the song. Paste the lyrics for exact counts."
+      : songValue ? "Gemini's estimate from its knowledge of the song. Paste the lyrics for exact counts."
       : 'Typical structure for this artist (no song given)';
     let measured = {};
     // Where tempo/key come from when MusicAtlas didn't measure them (shown under the tiles).
     const origin = {
       gemini: activeAudio ? `Gemini's estimate from listening to your ${clipLabel}`
         : effectiveYoutube ? "Gemini's estimate from listening to the YouTube link"
-        : song.trim() ? "Gemini's estimate from what it knows about the song"
+        : songValue ? "Gemini's estimate from what it knows about the song"
         : "Gemini's guess for this artist's typical sound",
       why: !useMcp ? 'MusicAtlas is turned off, so nothing was measured.'
-        : !artist.trim() ? 'Add an artist and song title to get MusicAtlas measurements.'
-        : !song.trim() ? 'Add a song title to get MusicAtlas measurements.'
+        : !artistValue ? 'Add an artist and song title to get MusicAtlas measurements.'
+        : !songValue ? 'Add a song title to get MusicAtlas measurements.'
         : 'MusicAtlas had no measurement for this song.',
     };
     // Parsed text + the app's own counts + MusicAtlas's measured tempo/key.
@@ -420,7 +599,7 @@ export default function App() {
         bpm: measured.bpm || p.bpm, key: measured.key || p.key,
         measured: { bpm: !!measured.bpm, key: !!measured.key }, origin,
         source, streaming: !final, check: final ? meterCheck(sections, p.lyrics) : '',
-        run: { artist: artist.trim(), song: song.trim(), youtube: listenedYoutube, used: specUsed },
+        run: { artist: artistValue, song: songValue, youtube: listenedYoutube, used: specUsed },
       };
     };
     setResult(compose('', false));
@@ -428,12 +607,12 @@ export default function App() {
 
     // Step 1: ground the request in real audio data via MCP (best effort).
     let ctx = null;
-    if (useMcp && mcpUrl.trim() && artist.trim()) {
+    if (useMcp && mcpUrl.trim() && artistValue) {
       setMcpStage('mcp');
       setMcpStep('connecting');
       try {
         const { gatherMusicContext } = await loadMcp();
-        ctx = await gatherMusicContext(mcpUrl.trim(), { artist: artist.trim(), song: song.trim() }, setMcpStep);
+        ctx = await gatherMusicContext(mcpUrl.trim(), { artist: artistValue, song: songValue }, setMcpStep);
         measured = ctx.measured || {};
         setMcpContext(ctx);
         if (ctx.warnings.length) setMcpWarning(ctx.warnings.join(' | '));
@@ -466,8 +645,8 @@ export default function App() {
         onStatus: setGenStatus,
         onText: (t) => { setWriting(true); setResult(compose(t, false)); },
         prompt: buildPrompt({
-          artist: artist.trim(),
-          song: song.trim(),
+          artist: artistValue,
+          song: songValue,
           topic: topic.trim(),
           lyrics: pasted,
           blocks,
@@ -490,8 +669,8 @@ export default function App() {
           apiKey: customKey.trim(),
           model: chosenModel,
           rejectedUrl: effectiveYoutube,
-          artist: artist.trim(),
-          song: song.trim(),
+          artist: artistValue,
+          song: songValue,
           signal: ctl.signal,
         });
         for (const alt of alternates) {
@@ -511,11 +690,11 @@ export default function App() {
           }
         }
         if (!reply) {
-          audioNote = /music\.youtube\.com/i.test(youtube)
+          audioNote = /music\.youtube\.com/i.test(youtubeRaw)
             ? "Gemini can't open this YouTube Music track and no public youtube.com fallback worked, so this result is without the recording. To let Gemini hear it, use Record tab audio or Upload audio file below. "
             : "Gemini couldn't open that YouTube video or find a working public alternate, so this result is without the recording. ";
           if (!blocks.length) source = noAudioSource;
-          origin.gemini = song.trim() ? "Gemini's estimate from what it knows about the song" : "Gemini's guess for this artist's typical sound";
+          origin.gemini = songValue ? "Gemini's estimate from what it knows about the song" : "Gemini's guess for this artist's typical sound";
           setGenStatus(`${audioNote}Trying again without it…`);
           setMcpWarning((w) => (w ? `${w} | ` : '') + audioNote.trim());
           setWriting(false);
@@ -543,6 +722,8 @@ export default function App() {
     finish();
   };
 
+  useEffect(() => { generateRef.current = generatePrompt; });
+
   const stopGenerating = () => abortRef.current?.abort();
 
   // Writes this result's Style, Mozart AI style, Structure, Stems, Sound and Reference (and BPM/key if ticked) into the song spec.
@@ -563,6 +744,7 @@ export default function App() {
   const clearAll = () => {
     cancelTabRecording();
     removeAudioClip();
+    setAutoStopInput(''); setDurationNote('');
     setArtist(''); setSong(''); setTopic(''); setLyrics(''); setYoutube('');
     setResult(null); setError(null); setValidation(null); setModelUsed(null); setGenStatus(null);
     setMcpContext(null); setMcpWarning(null); setShowRaw(false);
@@ -775,9 +957,16 @@ export default function App() {
               </div>
 
               <div className="mb-6 space-y-2">
-                <span className="text-sm font-medium text-slate-300 flex items-center gap-2">
-                  <FileAudio aria-hidden="true" className="w-4 h-4 text-purple-400" /> Reference Audio <span className="text-xs text-slate-500">(Optional, record a tab or upload a file)</span>
-                </span>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-sm font-medium text-slate-300 flex items-center gap-2">
+                    <FileAudio aria-hidden="true" className="w-4 h-4 text-purple-400" /> Reference Audio <span className="text-xs text-slate-500">(Optional, record a tab or upload a file)</span>
+                  </span>
+                  {extVersion && (
+                    <span className="text-xs font-medium px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                      Extension connected
+                    </span>
+                  )}
+                </div>
                 <input
                   ref={fileInputRef}
                   type="file"
@@ -795,8 +984,21 @@ export default function App() {
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-sm font-medium text-red-200 flex items-center gap-2 min-w-0">
                         <span className="w-2.5 h-2.5 rounded-full bg-red-500 animate-pulse shrink-0" aria-hidden="true" />
-                        <span className="truncate">Recording {recordLabel} · {formatDuration(recordElapsed)}</span>
+                        <span className="truncate">
+                          {extWatchActive && extProgress?.title
+                            ? `Recording “${extProgress.title}”`
+                            : `Recording ${recordLabel}`} · {formatDuration(recordElapsed)}
+                        </span>
                       </span>
+                      {extWatchActive && extProgress?.duration > 0 ? (
+                        <span className="text-xs text-emerald-300 font-mono shrink-0">
+                          {formatDuration(Math.round(extProgress.currentTime || 0))} / {formatDuration(Math.round(extProgress.duration))}
+                        </span>
+                      ) : recordRemainingSec > 0 ? (
+                        <span className="text-xs text-amber-300 font-mono shrink-0">
+                          {heardSound ? `Auto-stops in ${formatDuration(recordRemainingSec)}` : `Auto-stop armed (${formatDuration(recordRemainingSec)})`}
+                        </span>
+                      ) : null}
                     </div>
                     <div className="space-y-1.5">
                       <div className="h-2 w-full rounded-full bg-slate-800 overflow-hidden" aria-hidden="true">
@@ -806,16 +1008,24 @@ export default function App() {
                         />
                       </div>
                       <p className="text-xs text-slate-400">
-                        {heardSound
-                          ? 'Audio detected — play through the song, then click Stop & use audio.'
-                          : 'Play the song in the shared tab — waiting for audio…'}
+                        {extWatchActive
+                          ? (extProgress?.isAd
+                            ? 'Ad playing in YouTube Music — waiting for the song to start…'
+                            : 'Watching YouTube Music player — recording will stop automatically at the exact end of the song.')
+                          : heardSound
+                            ? (recordRemainingSec > 0
+                              ? 'Audio detected — recording will stop automatically at the target length (or click Stop & use audio now).'
+                              : stopOnSilence
+                                ? 'Audio detected — recording will stop automatically after 3s of silence, or click Stop & use audio.'
+                                : 'Audio detected — play through the song, then click Stop & use audio.')
+                            : 'Play the song in the shared tab — waiting for audio…'}
                       </p>
                     </div>
                     <div className="flex flex-wrap gap-2">
                       <button
                         type="button"
                         id="audio-input"
-                        onClick={finishTabRecording}
+                        onClick={() => finishTabRecording('manual')}
                         className="px-3.5 py-2 text-xs font-medium rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white flex items-center gap-1.5"
                       >
                         <Square aria-hidden="true" className="w-3.5 h-3.5 fill-current" /> Stop &amp; use audio
@@ -835,7 +1045,7 @@ export default function App() {
                       <div className="min-w-0">
                         <p className="text-sm font-medium text-slate-100 truncate">{audioClip.name}</p>
                         <p className="text-xs text-slate-400">
-                          {[audioClip.durationSec ? formatDuration(audioClip.durationSec) : '', formatBytes(audioClip.size), audioClip.source === 'tab' ? 'Tab recording' : 'Audio file'].filter(Boolean).join(' · ')}
+                          {[audioClip.durationSec ? formatDuration(audioClip.durationSec) : '', formatBytes(audioClip.size), audioClip.source === 'tab' ? 'Tab recording' : 'Audio file', audioClip.stopNote || ''].filter(Boolean).join(' · ')}
                         </p>
                       </div>
                       <button
@@ -864,15 +1074,36 @@ export default function App() {
                       setDragOver(false);
                       handleAudioFile(e.dataTransfer?.files?.[0]);
                     }}
-                    className={`p-3.5 rounded-lg border border-dashed transition-colors space-y-2.5 ${
+                    className={`p-3.5 rounded-lg border border-dashed transition-colors space-y-3 ${
                       dragOver ? 'border-purple-400 bg-purple-950/30' : 'border-slate-700 bg-slate-800/40'
                     }`}
                   >
                     <div className="flex flex-wrap gap-2">
+                      {extVersion && normalizeYouTubeUrl(youtube) && (
+                        <button
+                          type="button"
+                          onClick={() => beginTabRecording({ useExtensionWatch: true })}
+                          disabled={loading || !tabCaptureSupported}
+                          className="px-3.5 py-2 text-xs font-medium rounded-lg bg-purple-600 hover:bg-purple-500 text-white flex items-center gap-2 disabled:opacity-50"
+                        >
+                          <ExternalLink aria-hidden="true" className="w-4 h-4" /> Open &amp; record with extension
+                        </button>
+                      )}
+                      {!extVersion && normalizeYouTubeUrl(youtube) && tabCaptureSupported && (
+                        <button
+                          type="button"
+                          onClick={openYouTubeTab}
+                          disabled={loading}
+                          title="Opens your pasted YouTube link in a tab that Blueprint can close automatically when recording ends"
+                          className="px-3.5 py-2 text-xs font-medium rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 flex items-center gap-2 disabled:opacity-50"
+                        >
+                          <ExternalLink aria-hidden="true" className="w-4 h-4 text-red-400" /> Open YouTube tab
+                        </button>
+                      )}
                       <button
                         type="button"
                         id="audio-input"
-                        onClick={beginTabRecording}
+                        onClick={() => beginTabRecording({ useExtensionWatch: false })}
                         disabled={loading || !tabCaptureSupported}
                         title={tabCaptureSupported ? 'Record audio playing in another browser tab (such as YouTube Music)' : 'Tab audio capture requires a desktop browser such as Chrome or Edge'}
                         className="px-3.5 py-2 text-xs font-medium rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 flex items-center gap-2 disabled:opacity-50"
@@ -888,10 +1119,74 @@ export default function App() {
                         <Upload aria-hidden="true" className="w-4 h-4 text-sky-400" /> Upload audio file
                       </button>
                     </div>
+
+                    {tabCaptureSupported && (
+                      <div className="pt-2.5 border-t border-slate-700/70 space-y-2 text-xs text-slate-400">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <label htmlFor="auto-stop-duration" className="flex items-center gap-1.5 text-slate-300 shrink-0">
+                            <Clock aria-hidden="true" className="w-3.5 h-3.5 text-slate-400" /> Auto-stop after
+                          </label>
+                          <input
+                            id="auto-stop-duration"
+                            name="auto-stop-duration"
+                            type="text"
+                            inputMode="numeric"
+                            value={autoStopInput}
+                            onChange={(e) => { setAutoStopInput(e.target.value); setDurationNote(''); }}
+                            placeholder="m:ss"
+                            aria-label="Auto-stop recording after duration (m:ss)"
+                            className="w-20 bg-slate-900 border border-slate-700 rounded-md px-2 py-1 text-xs text-white placeholder-slate-500 font-mono"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => handleLookupDuration()}
+                            disabled={durationLookupLoading || loading}
+                            className="px-2.5 py-1 rounded-md bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 disabled:opacity-50"
+                          >
+                            {durationLookupLoading ? 'Looking up…' : 'Look up length'}
+                          </button>
+                          {autoStopInput && (
+                            <button
+                              type="button"
+                              onClick={() => { setAutoStopInput(''); setDurationNote(''); }}
+                              className="text-slate-500 hover:text-slate-300 underline"
+                            >
+                              Clear
+                            </button>
+                          )}
+                        </div>
+                        {durationNote && <p className="text-slate-400">{durationNote}</p>}
+                        <div className="flex flex-wrap gap-x-4 gap-y-1.5">
+                          <label className="flex items-center gap-1.5 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              name="stop-on-silence"
+                              checked={stopOnSilence}
+                              onChange={(e) => setStopOnSilence(e.target.checked)}
+                              className="accent-purple-500"
+                            />
+                            Stop on 3s silence
+                          </label>
+                          <label className="flex items-center gap-1.5 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              name="auto-generate-after-record"
+                              checked={autoGenerate}
+                              onChange={(e) => setAutoGenerate(e.target.checked)}
+                              className="accent-emerald-500"
+                            />
+                            Auto-generate when done
+                          </label>
+                        </div>
+                      </div>
+                    )}
+
                     <p className="text-xs text-slate-500">
-                      {tabCaptureSupported
-                        ? 'Works with any song playing in a logged-in YouTube Music tab (pick the tab and enable “Also share tab audio”), or drop an MP3, WAV, M4A, or FLAC file here (up to 100 MB). Audio uses about 32 tokens per second.'
-                        : 'Drop or pick an MP3, WAV, M4A, or FLAC file here (up to 100 MB). Tab audio recording requires a desktop browser. Audio uses about 32 tokens per second.'}
+                      {extVersion
+                        ? 'With the companion extension active, Blueprint stops at the exact end of the song (even with YouTube Music queues) and closes the tab—or click the extension toolbar icon on any YouTube Music tab for 1-click capture with no share dialog.'
+                        : tabCaptureSupported
+                          ? <>Open your pasted link with <strong>Open YouTube tab</strong> (auto-closes when done) and click <strong>Record tab audio</strong> with “Also share tab audio” on, or drop an MP3/WAV/M4A/FLAC file here. For exact song-end stop even with YouTube Music queues, install the <a href="https://github.com/gp-songtools/gp-blueprint/tree/main/extension" target="_blank" rel="noreferrer" className="text-purple-300 underline hover:text-purple-200">Chrome/Edge companion extension</a>.</>
+                          : 'Drop or pick an MP3, WAV, M4A, or FLAC file here (up to 100 MB). Tab audio recording requires a desktop browser. Audio uses about 32 tokens per second.'}
                     </p>
                   </div>
                 )}
