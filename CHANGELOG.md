@@ -2,6 +2,17 @@
 
 All notable changes to GP Blueprint (formerly Suno Style Creator), newest first. The app has no version numbers, so entries are grouped by date.
 
+## 2026-12-11
+
+### Added
+
+- **Record tab audio** in the new Reference Audio section: play any song in a logged-in browser tab (such as YouTube Music), capture its audio directly in the browser with a live level meter, preview it, and let Gemini listen to it for style, stems, and song structure.
+- **Upload audio file**: pick or drag-and-drop an MP3, WAV, M4A, FLAC, OGG, AAC, AIFF, or WebM file (up to 100 MB) for Gemini to analyze directly. Larger files upload automatically through the Gemini Files API and are cleaned up after the run.
+
+### Changed
+
+- Artist Name is now optional when you attach an audio file or tab recording, so you can analyze any recording on its own.
+
 ## 2026-12-05
 
 ### Fixed
