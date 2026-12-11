@@ -4,10 +4,10 @@ Hands-free YouTube Music audio capture for [GP Blueprint](https://gp-songtools.g
 
 ## Install (1 minute, no build step)
 
-1. Download or clone [gp-songtools/gp-blueprint](https://github.com/gp-songtools/gp-blueprint) (`Code → Download ZIP` and unzip it).
+1. Download [gp-blueprint-companion.zip](https://gp-songtools.github.io/gp-blueprint/gp-blueprint-companion.zip) directly from GP Blueprint and unzip it (or clone [gp-songtools/gp-blueprint](https://github.com/gp-songtools/gp-blueprint) and use its `extension/` folder).
 2. Open Chrome or Edge and go to `chrome://extensions` (or `edge://extensions`).
 3. Turn on **Developer mode** (top-right toggle).
-4. Click **Load unpacked** and choose the `extension` folder inside `gp-blueprint`.
+4. Click **Load unpacked** and choose the unzipped `gp-blueprint-companion` folder, then refresh GP Blueprint.
 
 ## Two ways to use it
 

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
-import { Mic2, Disc, Copy, Check, Sparkles, AlertCircle, Loader2, Play, FileText, MessageSquare, Key, Plug, Radio, Users, ChevronDown, Layers, ListMusic, Eraser, ClipboardList, Headphones, Square, Save, Repeat, Upload, X, FileAudio, Volume2, ExternalLink, Clock } from 'lucide-react';
+import { Mic2, Disc, Copy, Check, Sparkles, AlertCircle, Loader2, Play, FileText, MessageSquare, Key, Plug, Radio, Users, ChevronDown, Layers, ListMusic, Eraser, ClipboardList, Headphones, Square, Save, Repeat, Upload, X, FileAudio, Volume2, ExternalLink, Clock, Download } from 'lucide-react';
 import { DEFAULT_MCP_URL, DIRECT_MUSICATLAS_URL } from './mcpConfig';
 
 // The MCP SDK is loaded on demand so it doesn't weigh down the first page load.
@@ -1185,9 +1185,30 @@ export default function App() {
                       {extVersion
                         ? 'With the companion extension active, Blueprint stops at the exact end of the song (even with YouTube Music queues) and closes the tab—or click the extension toolbar icon on any YouTube Music tab for 1-click capture with no share dialog.'
                         : tabCaptureSupported
-                          ? <>Open your pasted link with <strong>Open YouTube tab</strong> (auto-closes when done) and click <strong>Record tab audio</strong> with “Also share tab audio” on, or drop an MP3/WAV/M4A/FLAC file here. For exact song-end stop even with YouTube Music queues, install the <a href="https://github.com/gp-songtools/gp-blueprint/tree/main/extension" target="_blank" rel="noreferrer" className="text-purple-300 underline hover:text-purple-200">Chrome/Edge companion extension</a>.</>
+                          ? <>Open your pasted link with <strong>Open YouTube tab</strong> (auto-closes when done) and click <strong>Record tab audio</strong> with “Also share tab audio” on, or drop an MP3/WAV/M4A/FLAC file here.</>
                           : 'Drop or pick an MP3, WAV, M4A, or FLAC file here (up to 100 MB). Tab audio recording requires a desktop browser. Audio uses about 32 tokens per second.'}
                     </p>
+                    {!extVersion && tabCaptureSupported && (
+                      <details className="pt-2 border-t border-slate-700/70 text-xs text-slate-400">
+                        <summary className="cursor-pointer text-purple-300 hover:text-purple-200 font-medium">
+                          Want exact song-end stop (even with YouTube Music queues)? Get the Chrome/Edge extension
+                        </summary>
+                        <div className="mt-2.5 space-y-2.5 text-slate-300">
+                          <a
+                            href="gp-blueprint-companion.zip"
+                            download="gp-blueprint-companion.zip"
+                            className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-500 text-white font-medium no-underline"
+                          >
+                            <Download aria-hidden="true" className="w-3.5 h-3.5" /> Download extension (.zip)
+                          </a>
+                          <ol className="list-decimal pl-5 space-y-1 text-slate-400">
+                            <li>Unzip <code className="text-slate-200">gp-blueprint-companion.zip</code>.</li>
+                            <li>Open <code className="text-slate-200">chrome://extensions</code> (or <code className="text-slate-200">edge://extensions</code>) and turn on <strong className="text-slate-200">Developer mode</strong>.</li>
+                            <li>Click <strong className="text-slate-200">Load unpacked</strong>, select the unzipped <code className="text-slate-200">gp-blueprint-companion</code> folder, then refresh this page.</li>
+                          </ol>
+                        </div>
+                      </details>
+                    )}
                   </div>
                 )}
                 {audioError && <p role="alert" className="text-xs text-red-300">{audioError}</p>}
