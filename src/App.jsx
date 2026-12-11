@@ -1,10 +1,11 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
-import { Mic2, Disc, Copy, Check, Sparkles, AlertCircle, Loader2, Play, FileText, MessageSquare, Key, Plug, Radio, Users, ChevronDown, Layers, ListMusic, Eraser, ClipboardList, Headphones, Square, Save, Repeat } from 'lucide-react';
+import { Mic2, Disc, Copy, Check, Sparkles, AlertCircle, Loader2, Play, FileText, MessageSquare, Key, Plug, Radio, Users, ChevronDown, Layers, ListMusic, Eraser, ClipboardList, Headphones, Square, Save, Repeat, Upload, X, FileAudio, Volume2 } from 'lucide-react';
 import { DEFAULT_MCP_URL, DIRECT_MUSICATLAS_URL } from './mcpConfig';
 
 // The MCP SDK is loaded on demand so it doesn't weigh down the first page load.
 const loadMcp = () => import('./mcp');
 import { listModels, pickDefaultModel, fallbackModels, linkInputs, buildPrompt, generateSunoPrompt, parseSunoText, normalizeYouTubeUrl, fitStylePrompt, STYLE_PROMPT_MAX, HANS_PROMPT_MAX, SOUND_PROMPT_MAX } from './gemini';
+import { AUDIO_ACCEPT, validateAudioFile, formatBytes, canCaptureTabAudio, startTabAudioCapture } from './audio';
 import { splitBlocks, applyCounts, sectionHeader, meterCheck, formatStructure, plainTags, formatDuration } from './lyrics';
 import { SongSpec, specInputs, usedSections, usedText, analysisBlock, bpmKeyNote, overwriteNotes, specWrite, canSaveMozart, canSaveSound } from './spec';
 
@@ -100,6 +101,20 @@ export default function App() {
   const [result, setResult] = useState(null);
   const [copiedSection, setCopiedSection] = useState(null);
   const [youtube, setYoutube] = useState(LINKED?.youtube || '');
+  // Attached audio: either an uploaded file or a recording captured from a browser tab.
+  const [audioClip, setAudioClip] = useState(null); // { blob, mimeType, name, size, source: 'file' | 'tab', durationSec?, url }
+  const [audioError, setAudioError] = useState(null);
+  const [dragOver, setDragOver] = useState(false);
+  const [recording, setRecording] = useState(false);
+  const [recordStartedAt, setRecordStartedAt] = useState(0);
+  const [recordNow, setRecordNow] = useState(0);
+  const [recordLabel, setRecordLabel] = useState('');
+  const [recordLevel, setRecordLevel] = useState(0);
+  const [heardSound, setHeardSound] = useState(false);
+  const recorderRef = useRef(null);
+  const fileInputRef = useRef(null);
+  const audioUrlRef = useRef(null);
+  const tabCaptureSupported = useMemo(() => canCaptureTabAudio(), []);
   const [status, setStatus] = useState(LINKED ? `Filled in from ${FROM_NAMES[LINKED.from] || 'a link'}. Add your Gemini key if needed, then press Generate Prompt.` : null); // "Done.", "Stopped." after a run
   const [showExample, setShowExample] = useState(true);
   const [startedAt, setStartedAt] = useState(0);
@@ -127,6 +142,129 @@ export default function App() {
     const t = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(t);
   }, [loading]);
+
+  // Tick while recording tab audio, for the live recording clock.
+  useEffect(() => {
+    if (!recording) return;
+    const t = setInterval(() => setRecordNow(Date.now()), 500);
+    return () => clearInterval(t);
+  }, [recording]);
+
+  // Release any active recording stream or object URL on unmount.
+  useEffect(() => () => {
+    recorderRef.current?.cancel();
+    if (audioUrlRef.current) URL.revokeObjectURL(audioUrlRef.current);
+  }, []);
+
+  const attachAudioClip = (next) => {
+    if (audioUrlRef.current) URL.revokeObjectURL(audioUrlRef.current);
+    const url = URL.createObjectURL(next.blob);
+    audioUrlRef.current = url;
+    setAudioClip({ ...next, url });
+    setAudioError(null);
+    setValidation((v) => (v && (v.field === 'reference-artist' || v.field === 'audio-input') ? null : v));
+  };
+
+  const removeAudioClip = () => {
+    if (audioUrlRef.current) {
+      URL.revokeObjectURL(audioUrlRef.current);
+      audioUrlRef.current = null;
+    }
+    setAudioClip(null);
+    setAudioError(null);
+    if (fileInputRef.current) fileInputRef.current.value = '';
+  };
+
+  const handleAudioFile = (file) => {
+    if (!file) return;
+    const check = validateAudioFile(file);
+    if (!check.ok) {
+      setAudioError(check.error);
+      return;
+    }
+    attachAudioClip({
+      blob: file,
+      mimeType: check.mimeType,
+      name: file.name || 'Audio file',
+      size: file.size,
+      source: 'file',
+    });
+  };
+
+  const beginTabRecording = async () => {
+    if (recording || loading) return;
+    setAudioError(null);
+    setValidation((v) => (v?.field === 'audio-input' ? null : v));
+    try {
+      const ctrl = await startTabAudioCapture({
+        onLevel: (lvl) => {
+          setRecordLevel(lvl);
+          if (lvl > 0.015) setHeardSound(true);
+        },
+        onAutoStop: (clip) => {
+          recorderRef.current = null;
+          setRecording(false);
+          setRecordLevel(0);
+          if (clip?.blob?.size) {
+            attachAudioClip({
+              blob: clip.blob,
+              mimeType: clip.mimeType,
+              name: `Tab recording · ${clip.label}`,
+              size: clip.blob.size,
+              durationSec: clip.durationSec,
+              source: 'tab',
+            });
+          } else {
+            setAudioError('No audio was captured before tab sharing ended.');
+          }
+        },
+      });
+      recorderRef.current = ctrl;
+      setRecordLabel(ctrl.label);
+      setRecordStartedAt(Date.now());
+      setRecordNow(Date.now());
+      setRecordLevel(0);
+      setHeardSound(false);
+      setRecording(true);
+    } catch (err) {
+      if (err?.cancelled) return;
+      setAudioError(err?.message || 'Could not start tab audio recording.');
+    }
+  };
+
+  const finishTabRecording = async () => {
+    const ctrl = recorderRef.current;
+    if (!ctrl) return;
+    recorderRef.current = null;
+    setRecording(false);
+    setRecordLevel(0);
+    try {
+      const clip = await ctrl.stop();
+      if (clip?.blob?.size) {
+        attachAudioClip({
+          blob: clip.blob,
+          mimeType: clip.mimeType,
+          name: `Tab recording · ${clip.label}`,
+          size: clip.blob.size,
+          durationSec: clip.durationSec,
+          source: 'tab',
+        });
+      } else {
+        setAudioError('No audio was captured. Make sure the song is playing in the shared tab.');
+      }
+    } catch (err) {
+      setAudioError(err?.message || 'Could not finish recording.');
+    }
+  };
+
+  const cancelTabRecording = () => {
+    const ctrl = recorderRef.current;
+    recorderRef.current = null;
+    ctrl?.cancel();
+    setRecording(false);
+    setRecordLevel(0);
+    setHeardSound(false);
+  };
 
   // Gemini model: discovered from the API so retired model names can't break the app.
   const [models, setModels] = useState([]);
@@ -206,8 +344,12 @@ export default function App() {
 
   const generatePrompt = async () => {
     if (loading) return;
-    if (!artist.trim()) {
-      showValidation('reference-artist', 'Please enter an artist name.');
+    if (recording) {
+      showValidation('audio-input', 'Stop recording tab audio first, then press Generate Prompt.');
+      return;
+    }
+    if (!artist.trim() && !audioClip) {
+      showValidation('reference-artist', 'Please enter an artist name, or attach an audio file or tab recording.');
       return;
     }
     if (!customKey.trim()) {
@@ -236,6 +378,10 @@ export default function App() {
     setStartedAt(Date.now());
     setNow(Date.now());
 
+    const activeAudio = audioClip;
+    const effectiveYoutube = activeAudio ? '' : youtubeUrl;
+    const clipLabel = activeAudio?.source === 'tab' ? 'recorded tab audio' : 'uploaded audio file';
+
     const pasted = lyrics.trim();
     const specUsed = usedSections(specIn, { topic, lyrics, analysis: useAnalysis });
     setSpecMsg(null);
@@ -243,16 +389,19 @@ export default function App() {
     const noAudioSource = song.trim() ? "Gemini's estimate from its knowledge of the song. Paste the lyrics for exact counts."
       : 'Typical structure for this artist (no song given)';
     let source = blocks.length ? 'Lines and syllables (green) counted from your pasted lyrics. Section names, rhyme and tags by Gemini.'
-      : youtubeUrl ? 'Heard by Gemini from the YouTube recording. Paste the lyrics for exact line and syllable counts.'
+      : activeAudio ? `Heard by Gemini from your ${clipLabel}. Paste the lyrics for exact line and syllable counts.`
+      : effectiveYoutube ? 'Heard by Gemini from the YouTube recording. Paste the lyrics for exact line and syllable counts.'
       : song.trim() ? "Gemini's estimate from its knowledge of the song. Paste the lyrics for exact counts."
       : 'Typical structure for this artist (no song given)';
     let measured = {};
     // Where tempo/key come from when MusicAtlas didn't measure them (shown under the tiles).
     const origin = {
-      gemini: youtubeUrl ? "Gemini's estimate from listening to the YouTube link"
+      gemini: activeAudio ? `Gemini's estimate from listening to your ${clipLabel}`
+        : effectiveYoutube ? "Gemini's estimate from listening to the YouTube link"
         : song.trim() ? "Gemini's estimate from what it knows about the song"
         : "Gemini's guess for this artist's typical sound",
       why: !useMcp ? 'MusicAtlas is turned off, so nothing was measured.'
+        : !artist.trim() ? 'Add an artist and song title to get MusicAtlas measurements.'
         : !song.trim() ? 'Add a song title to get MusicAtlas measurements.'
         : 'MusicAtlas had no measurement for this song.',
     };
@@ -277,7 +426,7 @@ export default function App() {
 
     // Step 1: ground the request in real audio data via MCP (best effort).
     let ctx = null;
-    if (useMcp && mcpUrl.trim()) {
+    if (useMcp && mcpUrl.trim() && artist.trim()) {
       setMcpStage('mcp');
       setMcpStep('connecting');
       try {
@@ -305,11 +454,12 @@ export default function App() {
       let available = models;
       if (!chosenModel) ({ chosen: chosenModel, ids: available } = await loadModels(customKey.trim()));
       if (!chosenModel) throw new Error('Could not find a Gemini model for this API key. Check the key.');
-      const request = (link) => generateSunoPrompt({
+      const request = ({ link = '', clip = null }) => generateSunoPrompt({
         apiKey: customKey.trim(),
         model: chosenModel,
         fallbacks: fallbackModels(available, chosenModel),
         youtubeUrl: link,
+        audio: clip ? { blob: clip.blob, mimeType: clip.mimeType, name: clip.name } : null,
         signal: ctl.signal,
         onStatus: setGenStatus,
         onText: (t) => { setWriting(true); setResult(compose(t, false)); },
@@ -320,17 +470,17 @@ export default function App() {
           lyrics: pasted,
           blocks,
           reference: buildReferenceBlock(ctx) + (specUsed.includes('analysis') ? analysisBlock(specIn.analysis.text) : ''),
-          hasAudio: !!link,
+          hasAudio: !!(clip || link),
         }),
       });
       let reply;
       try {
-        reply = await request(youtubeUrl);
+        reply = await request({ link: effectiveYoutube, clip: activeAudio });
       } catch (err) {
         // Gemini refuses some YouTube videos (often YouTube Music album tracks) with 403/400: run again without the recording.
-        if (!youtubeUrl || err.cancelled || err.partial || ![400, 403].includes(err.status) || /^Invalid Gemini API key/.test(err.message)) throw err;
+        if (!effectiveYoutube || err.cancelled || err.partial || ![400, 403].includes(err.status) || /^Invalid Gemini API key/.test(err.message)) throw err;
         audioNote = /music\.youtube\.com/i.test(youtube)
-          ? "Gemini can't open this YouTube Music track, so this result is without the recording. To use the recording, paste the song's official video from youtube.com instead. "
+          ? "Gemini can't open this YouTube Music track, so this result is without the recording. To let Gemini hear it, use Record tab audio or Upload audio file below, or paste the song's official video from youtube.com. "
           : "Gemini couldn't open that YouTube video, so this result is without the recording. ";
         if (!blocks.length) source = noAudioSource;
         origin.gemini = song.trim() ? "Gemini's estimate from what it knows about the song" : "Gemini's guess for this artist's typical sound";
@@ -338,7 +488,7 @@ export default function App() {
         setMcpWarning((w) => (w ? `${w} | ` : '') + audioNote.trim());
         setWriting(false);
         setResult(compose('', false));
-        reply = await request('');
+        reply = await request({});
       }
       const { text, truncated, modelUsed: used } = reply;
       const r = compose(text, true);
@@ -352,7 +502,7 @@ export default function App() {
       setResult(err.partial ? compose(err.partial, true) : null);
       if (err.cancelled) setStatus('Stopped.');
       else {
-        setError(err.message + (youtubeUrl && err.status === 400
+        setError(err.message + (effectiveYoutube && err.status === 400
           ? ' Gemini could not open the YouTube Music link: the track must be public, not age-restricted, and available in your region.'
           : ''));
       }
@@ -378,10 +528,12 @@ export default function App() {
 
   // Clears the song inputs and results; keeps the API key, model and MCP settings.
   const clearAll = () => {
+    cancelTabRecording();
+    removeAudioClip();
     setArtist(''); setSong(''); setTopic(''); setLyrics(''); setYoutube('');
     setResult(null); setError(null); setValidation(null); setModelUsed(null); setGenStatus(null);
     setMcpContext(null); setMcpWarning(null); setShowRaw(false);
-    setShowExample(false); setStatus('Cleared. Enter an artist and press Generate.');
+    setShowExample(false); setStatus('Cleared. Enter an artist or attach audio and press Generate.');
   };
 
   const copyToClipboard = async (text, section) => {
@@ -410,8 +562,9 @@ export default function App() {
   const total = view ? view.sections.reduce((a, sec) => a + (Number(sec.seconds) || 0), 0) : 0;
   const styleMax = STYLE_PROMPT_MAX;
   const elapsed = Math.max(0, Math.round((now - startedAt) / 1000));
+  const recordElapsed = Math.max(0, Math.round((recordNow - recordStartedAt) / 1000));
   const liveStatus = mcpStage === 'mcp' ? `Asking MusicAtlas: ${mcpStep}…`
-    : `${model || 'Gemini'} is ${writing ? 'writing' : youtube.trim() ? 'listening' : 'thinking'}… ${elapsed}s`;
+    : `${model || 'Gemini'} is ${writing ? 'writing' : (audioClip || youtube.trim()) ? 'listening' : 'thinking'}… ${elapsed}s`;
   const waiting = (text) => <span className="text-sm italic text-slate-500">{text}</span>;
   const copyButton = (text, id, label, accessibleLabel = label) => (
     <button
@@ -440,7 +593,7 @@ export default function App() {
         <section className="bp-intro" aria-labelledby="page-title">
           <div>
             <h1 id="page-title" className="bp-title">From reference to arrangement.</h1>
-            <p>Start with an artist. Add a song or YouTube link for a specific reference. Use Gemini to build a style prompt, arrangement and original lyrics, plus instrument prompts for Suno.</p>
+            <p>Start with an artist, or attach an audio file, browser tab recording, or YouTube link. Use Gemini to build a style prompt, arrangement and original lyrics, plus instrument prompts for Suno.</p>
           </div>
           <aside className="bp-preview" aria-label="Example arrangement">
             <div className="bp-preview-head">
@@ -463,12 +616,13 @@ export default function App() {
           <section className="bp-form" aria-labelledby="reference-title">
             <div className="bp-form-panel">
               <h2 className="bp-form-heading" id="reference-title">Track reference</h2>
-              <p>You’ll need an artist name and a Gemini API key.</p>
+              <p>You’ll need an artist name (or attached audio) and a Gemini API key.</p>
               <div ref={panelRef} className="bp-song-spec" />
               <div className="space-y-4 mb-4">
                 <div className="space-y-2">
                   <label htmlFor="reference-artist" className="text-sm font-medium text-slate-300 flex items-center gap-2">
-                    <Mic2 aria-hidden="true" className="w-4 h-4 text-purple-400" /> Artist Name <span className="text-red-400">*</span>
+                    <Mic2 aria-hidden="true" className="w-4 h-4 text-purple-400" /> Artist Name{' '}
+                    {audioClip ? <span className="text-xs text-slate-500">(Optional with audio)</span> : <span className="text-red-400">*</span>}
                   </label>
                   <input
                     type="text"
@@ -571,11 +725,11 @@ export default function App() {
                   inputMode="url"
                   value={youtube}
                   aria-invalid={fieldValidation('youtube-link') || undefined}
-                    aria-describedby={fieldValidation('youtube-link') ? 'youtube-link-error' : 'youtube-help'}
-                    onChange={(e) => {
-                      setYoutube(e.target.value);
-                      if (fieldValidation('youtube-link')) setValidation(null);
-                    }}
+                  aria-describedby={fieldValidation('youtube-link') ? 'youtube-link-error' : 'youtube-help'}
+                  onChange={(e) => {
+                    setYoutube(e.target.value);
+                    if (fieldValidation('youtube-link')) setValidation(null);
+                  }}
                   placeholder="https://youtu.be/…"
                   autoComplete="off"
                   className="w-full bg-slate-800 border border-slate-700 rounded-lg px-4 py-3 text-sm text-white placeholder-slate-500 font-mono"
@@ -583,8 +737,133 @@ export default function App() {
                 />
                 {validationMessage('youtube-link')}
                 <p id="youtube-help" className="text-xs text-slate-500">
-                  Gemini hears the actual recording for instruments, vocals, production and structure. Free on Gemini's free tier (Google allows about 8 hours of YouTube audio a day); a key with billing turned on pays for roughly 25,000 tokens per 4-minute song. The video must be public. Use the song's official video from youtube.com: Gemini often refuses YouTube Music album tracks.
+                  Gemini hears the actual recording for instruments, vocals, production and structure. Free on Gemini's free tier (Google allows about 8 hours of YouTube audio a day); a key with billing turned on pays for roughly 25,000 tokens per 4-minute song. The video must be public. Use the song's official video from youtube.com, or record/upload the audio below for YouTube Music tracks.
                 </p>
+              </div>
+
+              <div className="mb-6 space-y-2">
+                <span className="text-sm font-medium text-slate-300 flex items-center gap-2">
+                  <FileAudio aria-hidden="true" className="w-4 h-4 text-purple-400" /> Reference Audio <span className="text-xs text-slate-500">(Optional, record a tab or upload a file)</span>
+                </span>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  id="audio-file-input"
+                  name="audio-file-input"
+                  accept={AUDIO_ACCEPT}
+                  className="sr-only"
+                  onChange={(e) => {
+                    handleAudioFile(e.target.files?.[0]);
+                    e.target.value = '';
+                  }}
+                />
+                {recording ? (
+                  <div className="p-3.5 rounded-lg border border-red-500/50 bg-red-950/20 space-y-3" role="status">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-sm font-medium text-red-200 flex items-center gap-2 min-w-0">
+                        <span className="w-2.5 h-2.5 rounded-full bg-red-500 animate-pulse shrink-0" aria-hidden="true" />
+                        <span className="truncate">Recording {recordLabel} · {formatDuration(recordElapsed)}</span>
+                      </span>
+                    </div>
+                    <div className="space-y-1.5">
+                      <div className="h-2 w-full rounded-full bg-slate-800 overflow-hidden" aria-hidden="true">
+                        <div
+                          className="h-full bg-emerald-400 transition-all duration-75"
+                          style={{ width: `${Math.max(4, Math.round(recordLevel * 100))}%` }}
+                        />
+                      </div>
+                      <p className="text-xs text-slate-400">
+                        {heardSound
+                          ? 'Audio detected — play through the song, then click Stop & use audio.'
+                          : 'Play the song in the shared tab — waiting for audio…'}
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        id="audio-input"
+                        onClick={finishTabRecording}
+                        className="px-3.5 py-2 text-xs font-medium rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white flex items-center gap-1.5"
+                      >
+                        <Square aria-hidden="true" className="w-3.5 h-3.5 fill-current" /> Stop &amp; use audio
+                      </button>
+                      <button
+                        type="button"
+                        onClick={cancelTabRecording}
+                        className="px-3 py-2 text-xs font-medium rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                ) : audioClip ? (
+                  <div className="p-3.5 rounded-lg border border-purple-500/40 bg-slate-800/70 space-y-2.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium text-slate-100 truncate">{audioClip.name}</p>
+                        <p className="text-xs text-slate-400">
+                          {[audioClip.durationSec ? formatDuration(audioClip.durationSec) : '', formatBytes(audioClip.size), audioClip.source === 'tab' ? 'Tab recording' : 'Audio file'].filter(Boolean).join(' · ')}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={removeAudioClip}
+                        aria-label="Remove attached audio"
+                        title="Remove attached audio"
+                        className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 shrink-0"
+                      >
+                        <X aria-hidden="true" className="w-4 h-4" />
+                      </button>
+                    </div>
+                    <audio controls src={audioClip.url} className="w-full h-9" />
+                    {youtube.trim() && (
+                      <p className="text-xs text-purple-300">
+                        Gemini will listen to this audio instead of the YouTube link (the link is still saved in Reference).
+                      </p>
+                    )}
+                  </div>
+                ) : (
+                  <div
+                    onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
+                    onDragLeave={(e) => { e.preventDefault(); setDragOver(false); }}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      setDragOver(false);
+                      handleAudioFile(e.dataTransfer?.files?.[0]);
+                    }}
+                    className={`p-3.5 rounded-lg border border-dashed transition-colors space-y-2.5 ${
+                      dragOver ? 'border-purple-400 bg-purple-950/30' : 'border-slate-700 bg-slate-800/40'
+                    }`}
+                  >
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        id="audio-input"
+                        onClick={beginTabRecording}
+                        disabled={loading || !tabCaptureSupported}
+                        title={tabCaptureSupported ? 'Record audio playing in another browser tab (such as YouTube Music)' : 'Tab audio capture requires a desktop browser such as Chrome or Edge'}
+                        className="px-3.5 py-2 text-xs font-medium rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 flex items-center gap-2 disabled:opacity-50"
+                      >
+                        <Volume2 aria-hidden="true" className="w-4 h-4 text-purple-400" /> Record tab audio
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => fileInputRef.current?.click()}
+                        disabled={loading}
+                        className="px-3.5 py-2 text-xs font-medium rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 flex items-center gap-2 disabled:opacity-50"
+                      >
+                        <Upload aria-hidden="true" className="w-4 h-4 text-sky-400" /> Upload audio file
+                      </button>
+                    </div>
+                    <p className="text-xs text-slate-500">
+                      {tabCaptureSupported
+                        ? 'Works with any song playing in a logged-in YouTube Music tab (pick the tab and enable “Also share tab audio”), or drop an MP3, WAV, M4A, or FLAC file here (up to 100 MB). Audio uses about 32 tokens per second.'
+                        : 'Drop or pick an MP3, WAV, M4A, or FLAC file here (up to 100 MB). Tab audio recording requires a desktop browser. Audio uses about 32 tokens per second.'}
+                    </p>
+                  </div>
+                )}
+                {audioError && <p role="alert" className="text-xs text-red-300">{audioError}</p>}
+                {validationMessage('audio-input')}
               </div>
 
               <div className="mb-6 space-y-3 border-t border-slate-800 pt-6">

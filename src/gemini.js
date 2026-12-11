@@ -1,5 +1,8 @@
 // Gemini API client (REST, called from the browser with the user's own key).
+import { INLINE_AUDIO_MAX_BYTES, blobToBase64 } from './audio.js';
+
 const API = 'https://generativelanguage.googleapis.com/v1beta';
+const UPLOAD_API = 'https://generativelanguage.googleapis.com/upload/v1beta/files';
 
 export class GeminiError extends Error {
   constructor(message, { retryable = false, busy = false, status = 0, cancelled = false, partial = '' } = {}) {
@@ -118,7 +121,12 @@ export function linkInputs(search) {
 }
 
 export function buildPrompt({ artist, song, topic, lyrics, blocks = [], reference = '', hasAudio = false }) {
-  const subject = song ? `the song "${song}" by ${artist}` : `the artist ${artist}`;
+  const subject = artist
+    ? (song ? `the song "${song}" by ${artist}` : `the artist ${artist}`)
+    : (song ? `the song "${song}"` : 'the attached recording');
+  const recordingName = artist
+    ? (song ? `"${song}" by ${artist}` : `a track by ${artist}`)
+    : (song ? `"${song}"` : 'the reference track');
   const structureRule = blocks.length
     ? `The app has already split the REFERENCE LYRICS into ${blocks.length} sung blocks and counted their lines and syllables exactly (MEASURED BLOCKS below); do not recount them. Write one STRUCTURE line for every block, in order, and in the <lyric lines> field write the block's number ("#1", "#2", ...) instead of a count. Add instrumental sections the song has (intro, solo, outro...) where they occur, with lyric lines 0. For each block, work out the rhyme letters from its listed end words and copy its measured meter. Name each block (Verse 1, Chorus, Bridge...) from its position, its header if it has one, and repetition.${hasAudio ? ' Take bars and seconds from the attached recording.' : ''} Never quote or reproduce any of the reference lyrics.`
     : hasAudio
@@ -127,7 +135,7 @@ export function buildPrompt({ artist, song, topic, lyrics, blocks = [], referenc
         ? `Describe the real structure of "${song}" from your knowledge of it. Include only sections that exist in the song. Give your best estimate where unsure.`
         : "Describe a typical song structure for this artist's style (for example Intro, Verse, Pre-Chorus, Chorus, Bridge, Outro).";
   const audioText = hasAudio ? `
-ATTACHED RECORDING: the audio attached to this message is ${song ? `"${song}" by ${artist}` : `a track by ${artist}`}. Listen to it and base the style, stems and structure on what you actually hear: the instruments and how they are played, the vocal timbre and delivery, the groove, how the arrangement builds and drops, and the mix and production. ${reference ? 'Where the MusicAtlas analysis gives a measured tempo or key, use those over your own estimate.' : 'Estimate tempo and key from the audio, and make sure the tempo is not half or double the real one.'}
+ATTACHED RECORDING: the audio attached to this message is ${recordingName}. Listen to it and base the style, stems and structure on what you actually hear: the instruments and how they are played, the vocal timbre and delivery, the groove, how the arrangement builds and drops, and the mix and production. ${reference ? 'Where the MusicAtlas analysis gives a measured tempo or key, use those over your own estimate.' : 'Estimate tempo and key from the audio, and make sure the tempo is not half or double the real one.'}
 ` : '';
   const styleText = `One line of comma-separated core style tags: genre and subgenre, era, tempo in BPM, key, vocal type, mood.
 Then a few complete sentences that follow this order, each element supporting the same musical vision rather than competing: <genre> with <subgenre> influences, <mood> atmosphere, <main instruments> supported by <additional instruments> (say how they are played), <vocal style or instrumental>, <arrangement: how the song develops, e.g. intimate intro, building verses, powerful chorus, outro>, <production: e.g. warm analog texture, spacious reverb, punchy drums, polished modern production>. Describe the sound, not just the subject; leave out elements that do not apply (e.g. vocals for an instrumental). The whole STYLE section must be 750 to 950 characters and never more than ${STYLE_PROMPT_MAX}.`;
@@ -165,7 +173,7 @@ Format: <section name> || <bars> || <seconds> || <lyric lines> || <rhyme> || <me
 - description: one plain sentence on what the section does emotionally or structurally, noting variations (e.g. "Chorus 2 adds a second vocal layer").
 ${tagText}
 @@LYRICS
-Complete ORIGINAL lyrics ${topic ? `about this topic: "${topic}"` : 'on a theme typical for this artist'}, written to fit STRUCTURE exactly: the same sections in the same order, each starting with its suno tag exactly as written in STRUCTURE on its own line, the same number of lines per section, the same rhyme scheme, and the meter line by line: the first line of a section has the first number of syllables in its meter pattern, the second line the second number, and so on. Count syllables as you write each line. Leave a blank line between sections. Instrumental sections get only their tag line. Do not reuse or paraphrase lines from any existing song${lyrics ? ', including the reference lyrics' : ''}.
+Complete ORIGINAL lyrics ${topic ? `about this topic: "${topic}"` : (artist ? 'on a theme typical for this artist' : 'on a theme that fits the mood and style of the attached recording')}, written to fit STRUCTURE exactly: the same sections in the same order, each starting with its suno tag exactly as written in STRUCTURE on its own line, the same number of lines per section, the same rhyme scheme, and the meter line by line: the first line of a section has the first number of syllables in its meter pattern, the second line the second number, and so on. Count syllables as you write each line. Leave a blank line between sections. Instrumental sections get only their tag line. Do not reuse or paraphrase lines from any existing song${lyrics ? ', including the reference lyrics' : ''}.
 @@END
 ${blocks.length ? `
 MEASURED BLOCKS (counted by the app; exact):
@@ -300,50 +308,141 @@ async function streamOnce({ apiKey, model, body, signal, onText }) {
   return { text, truncated: finishReason === 'MAX_TOKENS' };
 }
 
+const FILE_POLL_DELAY_MS = 1500;
+const FILE_POLL_MAX = 40;
+
+/**
+ * Upload a larger audio blob (> 14 MB) to Gemini's Files API via multipart/related
+ * and wait until it is ACTIVE. Returns { name, uri, mimeType }.
+ */
+export async function uploadAudioFile({ apiKey, blob, mimeType, displayName = 'audio', signal, onStatus }) {
+  if (signal?.aborted) throw new GeminiError('Stopped.', { cancelled: true });
+  onStatus?.('Uploading audio to Gemini…');
+  const boundary = `bp_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+  const metadata = JSON.stringify({ file: { display_name: displayName } });
+  const body = new Blob([
+    `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${metadata}\r\n`,
+    `--${boundary}\r\nContent-Type: ${mimeType}\r\n\r\n`,
+    blob,
+    `\r\n--${boundary}--\r\n`,
+  ]);
+
+  let response;
+  try {
+    response = await fetch(`${UPLOAD_API}?uploadType=multipart&key=${encodeURIComponent(apiKey)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': `multipart/related; boundary=${boundary}` },
+      body,
+      signal,
+    });
+  } catch (err) {
+    if (signal?.aborted || err?.name === 'AbortError') throw new GeminiError('Stopped.', { cancelled: true });
+    throw new GeminiError(`Could not upload audio to Gemini: ${err.message}`);
+  }
+  if (!response.ok) throw await readError(response);
+  const data = await response.json();
+  let file = data.file || data;
+  if (!file?.uri) throw new GeminiError('Gemini did not return a file URI after uploading the audio.');
+
+  // Wait if Gemini is still indexing the uploaded audio file.
+  for (let i = 0; file.state === 'PROCESSING' && i < FILE_POLL_MAX; i++) {
+    if (signal?.aborted) throw new GeminiError('Stopped.', { cancelled: true });
+    onStatus?.('Gemini is preparing your audio…');
+    await delay(FILE_POLL_DELAY_MS);
+    if (signal?.aborted) throw new GeminiError('Stopped.', { cancelled: true });
+    const poll = await fetch(`${API}/${file.name}?key=${encodeURIComponent(apiKey)}`, { signal });
+    if (!poll.ok) throw await readError(poll);
+    const pollData = await poll.json();
+    file = pollData.file || pollData;
+  }
+  if (file.state === 'FAILED') {
+    throw new GeminiError('Gemini could not process that audio file. Try converting it to MP3 or WAV.');
+  }
+  if (file.state === 'PROCESSING') {
+    throw new GeminiError('Gemini took too long to prepare that audio file. Try a smaller file or try again.');
+  }
+  return { name: file.name, uri: file.uri, mimeType: file.mimeType || mimeType };
+}
+
+/** Best-effort deletion of a temporary Gemini Files API upload. */
+export async function deleteUploadedFile({ apiKey, name }) {
+  if (!apiKey || !name) return;
+  try {
+    await fetch(`${API}/${name}?key=${encodeURIComponent(apiKey)}`, { method: 'DELETE' });
+  } catch { /* ignore cleanup errors */ }
+}
+
 /**
  * Stream from `model`, calling onText(fullTextSoFar) as text arrives. If the
  * model stays overloaded (503/429) or doesn't answer before writing anything,
- * move on to each of `fallbacks` in turn. With `youtubeUrl`, Gemini also
- * listens to that recording.
+ * move on to each of `fallbacks` in turn. With `audio` or `youtubeUrl`, Gemini
+ * also listens to that recording.
  * @returns {Promise<{ text: string, truncated: boolean, modelUsed: string }>}
  */
-export async function generateSunoPrompt({ apiKey, model, fallbacks = [], prompt, youtubeUrl = '', onStatus, onText, signal }) {
-  const parts = youtubeUrl ? [{ fileData: { fileUri: youtubeUrl } }, { text: prompt }] : [{ text: prompt }];
+export async function generateSunoPrompt({ apiKey, model, fallbacks = [], prompt, youtubeUrl = '', audio = null, onStatus, onText, signal }) {
+  let uploaded = null;
+  let mediaPart = null;
+  if (audio?.blob) {
+    if (audio.blob.size <= INLINE_AUDIO_MAX_BYTES) {
+      onStatus?.('Preparing audio for Gemini…');
+      const data = await blobToBase64(audio.blob);
+      if (signal?.aborted) throw new GeminiError('Stopped.', { cancelled: true });
+      mediaPart = { inlineData: { mimeType: audio.mimeType, data } };
+    } else {
+      uploaded = await uploadAudioFile({
+        apiKey,
+        blob: audio.blob,
+        mimeType: audio.mimeType,
+        displayName: audio.name || 'audio',
+        signal,
+        onStatus,
+      });
+      mediaPart = { fileData: { mimeType: uploaded.mimeType, fileUri: uploaded.uri } };
+    }
+  } else if (youtubeUrl) {
+    mediaPart = { fileData: { fileUri: youtubeUrl } };
+  }
+
+  const parts = mediaPart ? [mediaPart, { text: prompt }] : [{ text: prompt }];
   const body = JSON.stringify({
     contents: [{ parts }],
     // Low resolution keeps a YouTube track to roughly 100 tokens a second; the audio is unaffected.
-    ...(youtubeUrl ? { generationConfig: { mediaResolution: 'MEDIA_RESOLUTION_LOW' } } : {}),
+    ...(!audio?.blob && youtubeUrl ? { generationConfig: { mediaResolution: 'MEDIA_RESOLUTION_LOW' } } : {}),
   });
   const candidates = [model, ...fallbacks.filter((m) => m && m !== model)];
   let lastError;
 
-  for (let i = 0; i < candidates.length; i++) {
-    const current = candidates[i];
-    if (i > 0) onStatus?.(`${candidates[i - 1]} is busy. Trying ${current}...`);
-    let busyTries = 0;
-    let otherTries = 0;
-    for (;;) {
-      if (signal?.aborted) throw new GeminiError('Stopped.', { cancelled: true });
-      try {
-        const res = await streamOnce({ apiKey, model: current, body, signal, onText });
-        return { ...res, modelUsed: current };
-      } catch (err) {
-        lastError = err;
-        if (!err.retryable) throw err;
-        if (err.busy) {
-          if (busyTries >= BUSY_DELAYS.length) break; // give up on this model
-          onStatus?.(`${current} is busy. Retrying...`);
-          await delay(BUSY_DELAYS[busyTries++]);
-        } else {
-          if (otherTries >= OTHER_DELAYS.length) throw err;
-          onStatus?.('Gemini request failed. Retrying...');
-          await delay(OTHER_DELAYS[otherTries++]);
+  try {
+    for (let i = 0; i < candidates.length; i++) {
+      const current = candidates[i];
+      if (i > 0) onStatus?.(`${candidates[i - 1]} is busy. Trying ${current}...`);
+      let busyTries = 0;
+      let otherTries = 0;
+      for (;;) {
+        if (signal?.aborted) throw new GeminiError('Stopped.', { cancelled: true });
+        try {
+          const res = await streamOnce({ apiKey, model: current, body, signal, onText });
+          return { ...res, modelUsed: current };
+        } catch (err) {
+          lastError = err;
+          if (!err.retryable) throw err;
+          if (err.busy) {
+            if (busyTries >= BUSY_DELAYS.length) break; // give up on this model
+            onStatus?.(`${current} is busy. Retrying...`);
+            await delay(BUSY_DELAYS[busyTries++]);
+          } else {
+            if (otherTries >= OTHER_DELAYS.length) throw err;
+            onStatus?.('Gemini request failed. Retrying...');
+            await delay(OTHER_DELAYS[otherTries++]);
+          }
         }
       }
     }
+    throw new GeminiError(
+      `${lastError.message} Tried: ${candidates.join(', ')}. Wait a few minutes or pick another model.`,
+      { status: lastError.status },
+    );
+  } finally {
+    if (uploaded?.name) deleteUploadedFile({ apiKey, name: uploaded.name });
   }
-  throw new GeminiError(
-    `${lastError.message} Tried: ${candidates.join(', ')}. Wait a few minutes or pick another model.`,
-    { status: lastError.status },
-  );
 }
