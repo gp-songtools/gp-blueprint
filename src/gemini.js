@@ -140,7 +140,8 @@ ATTACHED RECORDING: the audio attached to this message is ${recordingName}. List
 ` : '';
   const styleText = `One line of comma-separated core style tags: genre and subgenre, era, tempo in BPM, key, vocal type, mood.
 Then a few complete sentences that follow this order, each element supporting the same musical vision rather than competing: <genre> with <subgenre> influences, <mood> atmosphere, <main instruments> supported by <additional instruments> (say how they are played), <vocal style or instrumental>, <arrangement: how the song develops, e.g. intimate intro, building verses, powerful chorus, outro>, <production: e.g. warm analog texture, spacious reverb, punchy drums, polished modern production>. Describe the sound, not just the subject; leave out elements that do not apply (e.g. vocals for an instrumental). The whole STYLE section must be 750 to 950 characters and never more than ${STYLE_PROMPT_MAX}.`;
-  const aceText = `A third prompt, for ACE-Step 1.5: ONE line of 8 to 15 short comma-separated tags (never sentences), at most ${ACE_PROMPT_MAX} characters, in this order: <genre>, <subgenre>, <era>, <one or two mood words>, <three or four key instruments>, <vocal type, e.g. male vocals, female vocals, or instrumental>, <one or two production tags>, <bpm> BPM, <key>. Example: "dark synth-pop, post-punk revival, 2020s, nocturnal, brooding, analog synth bass, drum machine, chorus guitar, male baritone vocals, gated reverb, 127 BPM, G major"`;
+  const aceText = `A third prompt, for ACE-Step 1.5: ONE line of 8 to 15 short comma-separated tags (never sentences), at most ${ACE_PROMPT_MAX} characters, in this order: <genre>, <subgenre>, <era>, <one or two mood words>, <vocal type and timbre, e.g. male vocals, breathy female vocals, or instrumental>, <three or four key instruments>, <one or two production or mix tags>. Never put tempo, BPM, key, time signature or length in it: ACE-Step takes those as separate settings. Example: "dark synth-pop, post-punk revival, 2020s, nocturnal, brooding, male baritone vocals, analog synth bass, drum machine, chorus guitar, gated reverb, wide polished mix"`;
+  const aceTagsText = `One line per STRUCTURE section, in the same order and the same number of lines: that section's ACE-Step 1.5 section tag, in square brackets, as [Name - descriptor]. Name: the section name in Title Case (Intro, Verse 1, Pre-Chorus, Chorus, Bridge, Build, Drop, Breakdown, Outro); an instrumental section may be named for what plays, such as Guitar Solo or Piano Interlude. Descriptor: one or two short words or phrases for its energy, mood or vocal delivery, separated by a comma, or none at all: [Chorus - explosive], [Bridge - whispered], [Verse 1 - sparse, bass-driven], [Verse 2]. Never more than two descriptors; the full sound belongs in the ACE prompt, not here. Each tag must agree with the ACE prompt: never name an instrument or vocal it does not have (no [Guitar Solo] when it lists no guitar).`;
   const mozartText = `This is a second prompt, for Mozart AI's Hans 2.0 model, which reads it like a producer reads a creative brief. Write it as a few vivid, front-loaded sentences of 400 to 900 characters and never more than ${HANS_PROMPT_MAX} (anything essential goes first), keeping this order: <precise genre, with an era anchor (e.g. 90s R&B, 80s synthpop)> + <one or two mood words> + <two or three named instruments and how they play, and how the arrangement builds> + <vocal description: gender, attitude, delivery, or "no vocals"> + <bpm> BPM, <key> + <a closing image of what the song is about${topic ? ' (use the topic)' : ''}>. Give each element a little more detail, but never reorder them. Genre first: it is the strongest signal. Name the genre precisely; anchor a niche genre with instruments and an era so it does not drift to the mainstream. Describe what you would hear, not what you would feel. Write it independently of STYLE; do not copy its sentences.
 Example: "Upbeat funky disco, confident and glamorous, punchy horns and a walking bassline, female lead vocals, 118 BPM, A minor, made for a packed dancefloor"`;
   const soundText = `One short paragraph of 250 to 450 characters and never more than ${SOUND_PROMPT_MAX}, describing an instrumental loop of this song's sound for Suno's sound and loop tool: <genre>, <the core groove: drum pattern and bassline>, <two or three instruments and how they play>, <texture and production>, <bpm> BPM, <key>, instrumental loop. No vocals, no lyrics, no song sections or arrangement changes: one repeating groove.`;
@@ -176,6 +177,8 @@ Format: <section name> || <bars> || <seconds> || <lyric lines> || <rhyme> || <me
 - meter: syllables for every lyric line as a dot-separated list, one number per line, such as 8.7.8.7.8.7.8.7 for 8 lines; "-" if instrumental. Never leave it out for a sung section.
 - description: one plain sentence on what the section does emotionally or structurally, noting variations (e.g. "Chorus 2 adds a second vocal layer").
 ${tagText}
+@@ACETAGS
+${aceTagsText}
 @@LYRICS
 Complete ORIGINAL lyrics ${topic ? `about this topic: "${topic}"` : (artist ? 'on a theme typical for this artist' : 'on a theme that fits the mood and style of the attached recording')}, written to fit STRUCTURE exactly: the same sections in the same order, each starting with its suno tag exactly as written in STRUCTURE on its own line, the same number of lines per section, the same rhyme scheme, and the meter line by line: the first line of a section has the first number of syllables in its meter pattern, the second line the second number, and so on. Count syllables as you write each line. Leave a blank line between sections. Instrumental sections get only their tag line. Do not reuse or paraphrase lines from any existing song${lyrics ? ', including the reference lyrics' : ''}.
 @@END
@@ -191,12 +194,12 @@ ${lyrics.slice(0, 20000)}
 
 /**
  * Parse Gemini's marker-formatted answer (@@STYLE, @@MOZART, @@ACE, @@TEMPO, @@STEMS, @@SOUND,
- * @@STRUCTURE, @@LYRICS, @@END). With `final` false the last, still-being-written
+ * @@STRUCTURE, @@ACETAGS, @@LYRICS, @@END). With `final` false the last, still-being-written
  * line of the open part is dropped so half lines never render.
  */
 export function parseSunoText(text, final) {
   const parts = {};
-  const re = /^@@(STYLE|MOZART|ACE|TEMPO|STEMS|SOUND|STRUCTURE|LYRICS|END)\s*$/gm;
+  const re = /^@@(STYLE|MOZART|ACE|TEMPO|STEMS|SOUND|STRUCTURE|ACETAGS|LYRICS|END)\s*$/gm;
   let m;
   let last = null;
   let lastIdx = 0;
@@ -236,6 +239,7 @@ export function parseSunoText(text, final) {
     style: (parts.STYLE || '').trim(),
     mozart: (parts.MOZART || '').trim(),
     ace: (parts.ACE || '').trim(),
+    aceTags: lines('ACETAGS').filter((l) => /^\[[^\]]+\]$/.test(l)),
     sound: (parts.SOUND || '').trim(),
     bpm: tempo.bpm || '',
     key: tempo.key || '',

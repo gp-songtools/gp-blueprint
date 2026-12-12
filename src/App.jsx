@@ -1535,12 +1535,12 @@ export default function App() {
                     })()}
                     <div className="bp-result-actions mt-6 mb-2">
                       <h4 className="text-sm font-medium text-slate-300">Lyrics</h4>
-                      {copyButton(aceLyrics(view.lyrics), 'ace-lyrics', 'Copy', 'Copy ACE-Step lyrics')}
+                      {copyButton(aceLyrics(view.lyrics, view.aceTags), 'ace-lyrics', 'Copy', 'Copy ACE-Step lyrics')}
                     </div>
                     <div className="bp-lyrics-sheet">
                       {view.lyrics ? (
                         <pre className="text-slate-300 whitespace-pre-wrap font-mono text-sm leading-relaxed">
-                          {aceLyrics(view.lyrics).split('\n').map((line, i) => (
+                          {aceLyrics(view.lyrics, view.aceTags).split('\n').map((line, i) => (
                             <React.Fragment key={i}>
                               {/^\s*\[.*\]\s*$/.test(line) ? <span className="text-amber-300">{line}</span> : line}{'\n'}
                             </React.Fragment>
@@ -1549,7 +1549,7 @@ export default function App() {
                       ) : waiting(view.streaming ? 'Waiting for lyrics…' : 'No lyrics.')}
                     </div>
                     <p className="text-xs text-slate-500 mt-3">
-                      Section tags in ACE-Step's [Name - details] form.
+                      Section tags in ACE-Step's short [Name - details] form, with one or two details each. Set the BPM and key in ACE-Step's own fields.
                       {aceDuration(view.sections, view.lyrics, view.bpm) > 0 && ` Set the duration to at least ${aceDuration(view.sections, view.lyrics, view.bpm)} seconds so each take sings the whole song.`}
                     </p>
                   </div>

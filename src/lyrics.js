@@ -138,16 +138,25 @@ export function plainTags(lyrics) {
   }).join('\n');
 }
 
-/** Lyrics with section-tag lines in ACE-Step's form: "[CHORUS|a|b]" or "[CHORUS: a, b]" -> "[Chorus - a, b]". */
-export function aceLyrics(lyrics) {
-  return String(lyrics || '').split('\n').map((line) => {
+/**
+ * Lyrics with section-tag lines in ACE-Step's form. `tags` (Gemini's @@ACETAGS, one per section) replace the
+ * tag lines in order when there is one for each; otherwise "[CHORUS|a|b|c]" or "[CHORUS: a, b]" -> "[Chorus - a, b]",
+ * keeping at most two descriptors (ACE-Step's tutorial: keep section tags short, the sound goes in the caption).
+ */
+export function aceLyrics(lyrics, tags = []) {
+  const src = String(lyrics || '').split('\n');
+  const isTag = (line) => /^\[([^\]]*)\]$/.test(line.trim());
+  const own = Array.isArray(tags) && tags.length && tags.length === src.filter(isTag).length ? tags : null;
+  let n = 0;
+  return src.map((line) => {
     const m = line.trim().match(/^\[([^\]]*)\]$/);
     if (!m) return line;
+    if (own) return own[n++];
     const cut = m[1].search(/[|:]/);
     const head = cut < 0 ? m[1] : m[1].slice(0, cut);
     const name = head.trim().toLowerCase().replace(/(^|[\s-])(\p{L})/gu, (_, a, b) => a + b.toUpperCase());
     if (!name) return line;
-    const details = cut < 0 ? [] : m[1].slice(cut + 1).split(/[|,]/).map((x) => x.trim()).filter(Boolean);
+    const details = cut < 0 ? [] : m[1].slice(cut + 1).split(/[|,]/).map((x) => x.trim()).filter(Boolean).slice(0, 2);
     return details.length ? `[${name} - ${details.join(', ')}]` : `[${name}]`;
   }).join('\n');
 }

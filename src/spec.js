@@ -97,7 +97,7 @@ export function specWrite(doc, r, run, { setBpmKey = true, at } = {}) {
   if (canSaveAce) S.setSection(doc, ACE_SECTION, r.ace || '', opts);
   const lyr = (r.lyrics || '').trim() ? r.lyrics : '';
   if (canSaveMozartLyrics) S.setSection(doc, MOZART_LYRICS_SECTION, lyr ? plainTags(lyr) : '', opts);
-  if (canSaveAceLyrics) S.setSection(doc, ACE_LYRICS_SECTION, lyr ? aceLyrics(lyr) : '', opts);
+  if (canSaveAceLyrics) S.setSection(doc, ACE_LYRICS_SECTION, lyr ? aceLyrics(lyr, r.aceTags) : '', opts);
   S.setSection(doc, 'structure', r.sections?.length ? formatStructure(r) : '', opts);
   S.setSection(doc, 'stems', (r.stems || []).map((s) => `${s.group} || ${s.prompt}`).join('\n'), opts);
   if (canSaveSound) S.setSection(doc, 'sound', r.sound || '', opts);

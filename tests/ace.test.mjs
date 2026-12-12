@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { SongSpec as S, specWrite, canSaveAce, ACE_SECTION } from '../src/spec.js';
-import { parseSunoText } from '../src/gemini.js';
+import { parseSunoText, buildPrompt } from '../src/gemini.js';
 import { aceLyrics, aceDuration } from '../src/lyrics.js';
 
 test('parseSunoText returns the @@ACE tags separately', () => {
@@ -16,6 +16,18 @@ test('aceLyrics converts pipe, colon and bare section tags and leaves lyric line
   const src = '[CHORUS|euphoric|full band]\nOne more night out\n[Verse 1: sparse, bass-driven]\n[PRE-CHORUS]\n[VERSE 1]\nSing [this] line: now';
   assert.equal(aceLyrics(src), '[Chorus - euphoric, full band]\nOne more night out\n[Verse 1 - sparse, bass-driven]\n[Pre-Chorus]\n[Verse 1]\nSing [this] line: now');
   assert.equal(aceLyrics(''), '');
+  assert.equal(aceLyrics('[CHORUS|euphoric|soaring belted vocals|full band|explosive lift|wide reverb|arena mix]\nla'), '[Chorus - euphoric, soaring belted vocals]\nla');
+});
+
+test('aceLyrics uses Gemini\'s ACE-Step tags in order when there is one per section, else converts', () => {
+  const src = '[INTRO|calm|guitar]\n\n[VERSE 1|soft|male vocal]\nline one\n\n[CHORUS|big|layered|drums]\nline two';
+  const tags = ['[Intro - ambient]', '[Verse 1 - sparse]', '[Chorus - explosive]'];
+  assert.equal(aceLyrics(src, tags), '[Intro - ambient]\n\n[Verse 1 - sparse]\nline one\n\n[Chorus - explosive]\nline two');
+  assert.equal(aceLyrics(src, tags.slice(0, 2)), '[Intro - calm, guitar]\n\n[Verse 1 - soft, male vocal]\nline one\n\n[Chorus - big, layered]\nline two');
+  const p = parseSunoText('@@ACE\nfolk, warm\n@@ACETAGS\n[Intro - ambient]\nnot a tag\n[Chorus]\n@@LYRICS\n[INTRO]\n@@END\n', true);
+  assert.deepEqual(p.aceTags, ['[Intro - ambient]', '[Chorus]']);
+  assert.match(buildPrompt({ artist: 'X', song: '', topic: '', lyrics: '', blocks: [], reference: '' }), /@@STRUCTURE[\s\S]*@@ACETAGS[\s\S]*@@LYRICS/);
+  assert.match(buildPrompt({ artist: 'X', song: '', topic: '', lyrics: '', blocks: [], reference: '' }), /Never put tempo, BPM, key/);
 });
 
 test('aceDuration sums seconds + 10 and clamps to 60-600', () => {
