@@ -17,7 +17,7 @@
 })(typeof globalThis !== 'undefined' ? globalThis : typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  const VERSION = '1.5.0';
+  const VERSION = '1.6.0';
   const SCHEMA_VERSION = 1;
   const PERSON = 'person';
 
@@ -34,6 +34,8 @@
     { id: 'structure', heading: 'Structure', owner: 'gp-blueprint' },
     { id: 'stems', heading: 'Stems', owner: 'gp-blueprint' },
     { id: 'lyrics', heading: 'Lyrics', owner: 'lyricpad', max: 5000 },
+    { id: 'mozart-lyrics', heading: 'Mozart AI lyrics', owner: 'gp-blueprint', max: 3000, limitBy: 'Mozart AI' }, // the Lyrics with plain section tags for Mozart AI; never sent to Suno
+    { id: 'ace-step-lyrics', heading: 'ACE-Step lyrics', owner: 'gp-blueprint' }, // the Lyrics with section tags in ACE-Step's [Name - details] form; never sent to Suno
     { id: 'timed-lyrics', heading: 'Timed lyrics', owner: 'framecut' },
     { id: 'video-sequence', heading: 'Video sequence', owner: 'gp-producer' },
     { id: 'sound', heading: 'Sound', owner: ['gp-blueprint', PERSON], max: 500 }, // Blueprint writes a loop of the song; you may too
