@@ -17,7 +17,7 @@
 })(typeof globalThis !== 'undefined' ? globalThis : typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  const VERSION = '1.4.0';
+  const VERSION = '1.5.0';
   const SCHEMA_VERSION = 1;
   const PERSON = 'person';
 
@@ -29,6 +29,7 @@
     { id: 'analysis', heading: 'Analysis', owner: 'earprint' },
     { id: 'style', heading: 'Style', owner: 'gp-blueprint', max: 1000 },
     { id: 'mozart-style', heading: 'Mozart AI style', owner: 'gp-blueprint', max: 1000, limitBy: 'Mozart AI' }, // Hans 2.0 prompt; never sent to Suno
+    { id: 'ace-step-style', heading: 'ACE-Step style', owner: 'gp-blueprint', max: 400, limitBy: 'ACE-Step' }, // ACE-Step 1.5 prompt (8 to 15 comma-separated tags); never sent to Suno
     { id: 'negative-style', heading: 'Negative style', owner: PERSON, max: 1000 },
     { id: 'structure', heading: 'Structure', owner: 'gp-blueprint' },
     { id: 'stems', heading: 'Stems', owner: 'gp-blueprint' },
