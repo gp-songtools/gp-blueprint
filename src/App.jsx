@@ -1,15 +1,15 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
-import { Mic2, Disc, Copy, Check, Sparkles, AlertCircle, Loader2, Play, FileText, MessageSquare, Key, Plug, Radio, Users, ChevronDown, Layers, ListMusic, Eraser, ClipboardList, Headphones, Square, Save, Repeat, Upload, X, FileAudio, Volume2, ExternalLink, Clock, Download } from 'lucide-react';
+import { Mic2, Disc, Copy, Check, Sparkles, AlertCircle, Loader2, Play, FileText, MessageSquare, Key, Plug, Radio, Users, ChevronDown, Layers, ListMusic, Eraser, ClipboardList, Headphones, Square, Save, Repeat, Upload, X, FileAudio, Volume2, ExternalLink, Clock, Download, AudioLines } from 'lucide-react';
 import { DEFAULT_MCP_URL, DIRECT_MUSICATLAS_URL } from './mcpConfig';
 
 // The MCP SDK is loaded on demand so it doesn't weigh down the first page load.
 const loadMcp = () => import('./mcp');
-import { listModels, pickDefaultModel, fallbackModels, linkInputs, buildPrompt, generateSunoPrompt, parseSunoText, normalizeYouTubeUrl, fitStylePrompt, STYLE_PROMPT_MAX, HANS_PROMPT_MAX, SOUND_PROMPT_MAX } from './gemini';
+import { listModels, pickDefaultModel, fallbackModels, linkInputs, buildPrompt, generateSunoPrompt, parseSunoText, normalizeYouTubeUrl, fitStylePrompt, STYLE_PROMPT_MAX, HANS_PROMPT_MAX, ACE_PROMPT_MAX, SOUND_PROMPT_MAX } from './gemini';
 import { AUDIO_ACCEPT, validateAudioFile, formatBytes, canCaptureTabAudio, startTabAudioCapture, base64ToBlob } from './audio';
 import { resolveAlternateYouTubeVideos, lookupTrackDuration, parseDurationInput, formatDurationInput } from './youtube';
 import { connectExtensionBridge } from './extensionBridge';
-import { splitBlocks, applyCounts, sectionHeader, meterCheck, formatStructure, plainTags, formatDuration } from './lyrics';
-import { SongSpec, specInputs, usedSections, usedText, analysisBlock, bpmKeyNote, overwriteNotes, specWrite, canSaveMozart, canSaveSound } from './spec';
+import { splitBlocks, applyCounts, sectionHeader, meterCheck, formatStructure, plainTags, aceLyrics, aceDuration, formatDuration } from './lyrics';
+import { SongSpec, specInputs, usedSections, usedText, analysisBlock, bpmKeyNote, overwriteNotes, specWrite, canSaveMozart, canSaveAce, canSaveSound } from './spec';
 
 const readPref = (key, fallback) => {
   try {
@@ -72,6 +72,7 @@ const EXAMPLE = {
   ],
   lyrics: '[Intro: filtered disco loop, building]\n\n[Verse 1: talk-box vocal, steady groove]\nHarbor lights are low\nWaiting for the show\nCity calling through the rain\nPulling me back home again\n\n[Chorus: full band, euphoric, repeated hook]\nOne more night out\nOne more night out\nOne more night out\nOne more night out\n\n[Breakdown: filtered, sparse, rising tension]',
   mozart: 'French house at 123 BPM in G major, with filtered disco strings, four-on-the-floor drums and a bright talk-box hook about a night in the city. Let the breakdown narrow to the loop before the full groove returns.',
+  ace: 'french house, filter disco, late 90s, euphoric, nocturnal, disco strings, talk-box vocals, analog bass, male vocals, sidechain compression, 123 BPM, G major',
   sound: 'French house loop: four-on-the-floor kick with open hi-hats, a rubbery filtered disco bassline, chopped string stabs and a phased electric piano riff, warm sidechain-pumped mix, 123 BPM, G major, instrumental loop.',
   source: 'Example: structure of a typical french house track',
   check: '',
@@ -592,10 +593,11 @@ export default function App() {
       const sections = applyCounts(p.sections, blocks);
       const style = final ? fitStylePrompt(p.style) : { text: p.style, trimmed: false };
       const mozart = final ? fitStylePrompt(p.mozart, HANS_PROMPT_MAX) : { text: p.mozart, trimmed: false };
+      const ace = final ? fitStylePrompt(p.ace, ACE_PROMPT_MAX) : { text: p.ace, trimmed: false };
       const sound = final ? fitStylePrompt(p.sound, SOUND_PROMPT_MAX) : { text: p.sound, trimmed: false };
       return {
         ...p, sections, style: style.text, styleTrimmed: style.trimmed, mozart: mozart.text, mozartTrimmed: mozart.trimmed,
-        sound: sound.text, soundTrimmed: sound.trimmed,
+        ace: ace.text, aceTrimmed: ace.trimmed, sound: sound.text, soundTrimmed: sound.trimmed,
         bpm: measured.bpm || p.bpm, key: measured.key || p.key,
         measured: { bpm: !!measured.bpm, key: !!measured.key }, origin,
         source, streaming: !final, check: final ? meterCheck(sections, p.lyrics) : '',
@@ -734,9 +736,9 @@ export default function App() {
     const doc = SongSpec.store.update((d) => specWrite(d, result, result.run, { setBpmKey }));
     const saved = SongSpec.store.load() === SongSpec.serialize(doc);
     setSpecText(SongSpec.store.load());
-    const parts = ['Style', canSaveMozart && result.mozart ? 'Mozart AI style' : '', 'Structure', result.stems?.length ? 'Stems' : '', canSaveSound && result.sound ? 'Sound' : '', 'Reference', setBpmKey ? 'BPM and key' : ''].filter(Boolean);
+    const parts = ['Style', canSaveMozart && result.mozart ? 'Mozart AI style' : '', canSaveAce && result.ace ? 'ACE-Step style' : '', 'Structure', result.stems?.length ? 'Stems' : '', canSaveSound && result.sound ? 'Sound' : '', 'Reference', setBpmKey ? 'BPM and key' : ''].filter(Boolean);
     setSpecMsg(saved
-      ? { ok: true, text: `Saved to the song spec: ${parts.join(', ')}.${!canSaveMozart && result.mozart ? " The Mozart AI prompt isn't saved yet: this song spec version has no section for it." : ''}` }
+      ? { ok: true, text: `Saved to the song spec: ${parts.join(', ')}.${!canSaveMozart && result.mozart ? " The Mozart AI prompt isn't saved yet: this song spec version has no section for it." : ''}${!canSaveAce && result.ace ? " The ACE-Step prompt isn't saved yet: this song spec version has no section for it." : ''}` }
       : { ok: false, text: 'This browser blocked saving the song spec (private mode or storage full). Use Download in the Song spec panel instead.' });
   };
 
@@ -1488,6 +1490,68 @@ export default function App() {
                       <span>Paste into Mozart's prompt box with Hans 2.0 selected. Hans treats tempo and key as suggestions.</span>
                     </div>
                     )}
+                  </div>
+                </article>
+                )}
+
+                {(view.ace || view.lyrics || view.streaming) && (
+                <article className="bg-slate-900 border border-slate-700">
+                  <div className="bp-result-actions px-6 py-4 border-b border-slate-700">
+                    <h3 className="bp-result-heading flex items-center gap-2">
+                      <AudioLines aria-hidden="true" className="w-4 h-4" /> ACE-Step
+                    </h3>
+                  </div>
+                  <div className="p-6">
+                    <div className="bp-result-actions mb-2">
+                      <h4 className="text-sm font-medium text-slate-300">Prompt (tags)</h4>
+                      {copyButton(view.ace, 'ace', 'Copy', 'Copy ACE-Step prompt')}
+                    </div>
+                    {view.ace ? (
+                      <p className="text-base leading-relaxed text-slate-200 whitespace-pre-wrap">{view.ace}</p>
+                    ) : waiting(view.streaming ? 'Writing the ACE-Step prompt…' : 'No ACE-Step prompt.')}
+                    {view.ace && (() => {
+                      const tagCount = view.ace.split(',').filter((t) => t.trim()).length;
+                      return (
+                    <div className="mt-4 flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                      <span className={
+                        view.ace.length > ACE_PROMPT_MAX ? 'text-red-400 font-medium'
+                          : view.ace.length > ACE_PROMPT_MAX * 0.9 ? 'text-amber-300 font-medium'
+                          : 'text-emerald-400 font-medium'
+                      }>
+                        {view.ace.length.toLocaleString()} / {ACE_PROMPT_MAX.toLocaleString()} chars
+                      </span>
+                      <span className="w-1 h-1 rounded-full bg-slate-600"></span>
+                      <span className={tagCount < 8 || tagCount > 15 ? 'text-amber-300 font-medium' : 'text-emerald-400 font-medium'}>{tagCount} tags</span>
+                      {view.aceTrimmed && (
+                        <>
+                          <span className="w-1 h-1 rounded-full bg-slate-600"></span>
+                          <span className="text-amber-300">Shortened to fit</span>
+                        </>
+                      )}
+                      <span className="w-1 h-1 rounded-full bg-slate-600"></span>
+                      <span>Paste into ACE-Step's prompt (caption) box.</span>
+                    </div>
+                      );
+                    })()}
+                    <div className="bp-result-actions mt-6 mb-2">
+                      <h4 className="text-sm font-medium text-slate-300">Lyrics</h4>
+                      {copyButton(aceLyrics(view.lyrics), 'ace-lyrics', 'Copy', 'Copy ACE-Step lyrics')}
+                    </div>
+                    <div className="bp-lyrics-sheet">
+                      {view.lyrics ? (
+                        <pre className="text-slate-300 whitespace-pre-wrap font-mono text-sm leading-relaxed">
+                          {aceLyrics(view.lyrics).split('\n').map((line, i) => (
+                            <React.Fragment key={i}>
+                              {/^\s*\[.*\]\s*$/.test(line) ? <span className="text-amber-300">{line}</span> : line}{'\n'}
+                            </React.Fragment>
+                          ))}
+                        </pre>
+                      ) : waiting(view.streaming ? 'Waiting for lyrics…' : 'No lyrics.')}
+                    </div>
+                    <p className="text-xs text-slate-500 mt-3">
+                      Section tags in ACE-Step's [Name - details] form.
+                      {aceDuration(view.sections) > 0 && ` Set the duration to at least ${aceDuration(view.sections)} seconds so each take sings the whole song.`}
+                    </p>
                   </div>
                 </article>
                 )}

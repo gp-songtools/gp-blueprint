@@ -2,6 +2,12 @@
 
 All notable changes to GP Blueprint (formerly Suno Style Creator), newest first. The app has no version numbers, so entries are grouped by date.
 
+## 2026-12-12
+
+### Added
+
+- **ACE-Step card** with a short tag prompt for ACE-Step 1.5 and the lyrics with section tags in ACE-Step's `[Name - details]` form, each with its own Copy button, plus a hint for how long to set the duration so each take sings the whole song.
+
 ## 2026-12-11
 
 ### Added

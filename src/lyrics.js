@@ -137,3 +137,24 @@ export function plainTags(lyrics) {
     return name ? `[${name}]` : line;
   }).join('\n');
 }
+
+/** Lyrics with section-tag lines in ACE-Step's form: "[CHORUS|a|b]" or "[CHORUS: a, b]" -> "[Chorus - a, b]". */
+export function aceLyrics(lyrics) {
+  return String(lyrics || '').split('\n').map((line) => {
+    const m = line.trim().match(/^\[([^\]]*)\]$/);
+    if (!m) return line;
+    const cut = m[1].search(/[|:]/);
+    const head = cut < 0 ? m[1] : m[1].slice(0, cut);
+    const name = head.trim().toLowerCase().replace(/(^|[\s-])(\p{L})/gu, (_, a, b) => a + b.toUpperCase());
+    if (!name) return line;
+    const details = cut < 0 ? [] : m[1].slice(cut + 1).split(/[|,]/).map((x) => x.trim()).filter(Boolean);
+    return details.length ? `[${name} - ${details.join(', ')}]` : `[${name}]`;
+  }).join('\n');
+}
+
+/** Seconds to ask ACE-Step for so all sections fit: their total + 10, rounded, 60 to 600; 0 when unknown. */
+export function aceDuration(sections) {
+  const total = (sections || []).reduce((n, s) => n + (Number(s.seconds) || 0), 0);
+  if (total <= 0) return 0;
+  return Math.min(600, Math.max(60, Math.round(total + 10)));
+}

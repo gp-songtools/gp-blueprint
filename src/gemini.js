@@ -73,6 +73,7 @@ export function fallbackModels(ids, model, count = 2) {
 
 export const STYLE_PROMPT_MAX = 1000;
 export const HANS_PROMPT_MAX = 1000;
+export const ACE_PROMPT_MAX = 400;
 export const SOUND_PROMPT_MAX = 500; // Suno's sounds/loop description limit
 
 /**
@@ -139,6 +140,7 @@ ATTACHED RECORDING: the audio attached to this message is ${recordingName}. List
 ` : '';
   const styleText = `One line of comma-separated core style tags: genre and subgenre, era, tempo in BPM, key, vocal type, mood.
 Then a few complete sentences that follow this order, each element supporting the same musical vision rather than competing: <genre> with <subgenre> influences, <mood> atmosphere, <main instruments> supported by <additional instruments> (say how they are played), <vocal style or instrumental>, <arrangement: how the song develops, e.g. intimate intro, building verses, powerful chorus, outro>, <production: e.g. warm analog texture, spacious reverb, punchy drums, polished modern production>. Describe the sound, not just the subject; leave out elements that do not apply (e.g. vocals for an instrumental). The whole STYLE section must be 750 to 950 characters and never more than ${STYLE_PROMPT_MAX}.`;
+  const aceText = `A third prompt, for ACE-Step 1.5: ONE line of 8 to 15 short comma-separated tags (never sentences), at most ${ACE_PROMPT_MAX} characters, in this order: <genre>, <subgenre>, <era>, <one or two mood words>, <three or four key instruments>, <vocal type, e.g. male vocals, female vocals, or instrumental>, <one or two production tags>, <bpm> BPM, <key>. Example: "dark synth-pop, post-punk revival, 2020s, nocturnal, brooding, analog synth bass, drum machine, chorus guitar, male baritone vocals, gated reverb, 127 BPM, G major"`;
   const mozartText = `This is a second prompt, for Mozart AI's Hans 2.0 model, which reads it like a producer reads a creative brief. Write it as a few vivid, front-loaded sentences of 400 to 900 characters and never more than ${HANS_PROMPT_MAX} (anything essential goes first), keeping this order: <precise genre, with an era anchor (e.g. 90s R&B, 80s synthpop)> + <one or two mood words> + <two or three named instruments and how they play, and how the arrangement builds> + <vocal description: gender, attitude, delivery, or "no vocals"> + <bpm> BPM, <key> + <a closing image of what the song is about${topic ? ' (use the topic)' : ''}>. Give each element a little more detail, but never reorder them. Genre first: it is the strongest signal. Name the genre precisely; anchor a niche genre with instruments and an era so it does not drift to the mainstream. Describe what you would hear, not what you would feel. Write it independently of STYLE; do not copy its sentences.
 Example: "Upbeat funky disco, confident and glamorous, punchy horns and a walking bassline, female lead vocals, 118 BPM, A minor, made for a packed dancefloor"`;
   const soundText = `One short paragraph of 250 to 450 characters and never more than ${SOUND_PROMPT_MAX}, describing an instrumental loop of this song's sound for Suno's sound and loop tool: <genre>, <the core groove: drum pattern and bassline>, <two or three instruments and how they play>, <texture and production>, <bpm> BPM, <key>, instrumental loop. No vocals, no lyrics, no song sections or arrangement changes: one repeating groove.`;
@@ -154,6 +156,8 @@ Reply in EXACTLY this plain-text format, with each marker alone on its own line,
 ${styleText}
 @@MOZART
 ${mozartText}
+@@ACE
+${aceText}
 @@TEMPO
 bpm: <tempo as a whole number>
 key: <key, e.g. G major>
@@ -186,13 +190,13 @@ ${lyrics.slice(0, 20000)}
 }
 
 /**
- * Parse Gemini's marker-formatted answer (@@STYLE, @@MOZART, @@TEMPO, @@STEMS, @@SOUND,
+ * Parse Gemini's marker-formatted answer (@@STYLE, @@MOZART, @@ACE, @@TEMPO, @@STEMS, @@SOUND,
  * @@STRUCTURE, @@LYRICS, @@END). With `final` false the last, still-being-written
  * line of the open part is dropped so half lines never render.
  */
 export function parseSunoText(text, final) {
   const parts = {};
-  const re = /^@@(STYLE|MOZART|TEMPO|STEMS|SOUND|STRUCTURE|LYRICS|END)\s*$/gm;
+  const re = /^@@(STYLE|MOZART|ACE|TEMPO|STEMS|SOUND|STRUCTURE|LYRICS|END)\s*$/gm;
   let m;
   let last = null;
   let lastIdx = 0;
@@ -231,6 +235,7 @@ export function parseSunoText(text, final) {
   return {
     style: (parts.STYLE || '').trim(),
     mozart: (parts.MOZART || '').trim(),
+    ace: (parts.ACE || '').trim(),
     sound: (parts.SOUND || '').trim(),
     bpm: tempo.bpm || '',
     key: tempo.key || '',
