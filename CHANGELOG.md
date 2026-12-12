@@ -8,6 +8,10 @@ All notable changes to GP Blueprint (formerly Suno Style Creator), newest first.
 
 - **ACE-Step card** with a short tag prompt for ACE-Step 1.5 and the lyrics with section tags in ACE-Step's `[Name - details]` form, each with its own Copy button, plus a hint for how long to set the duration so each take sings the whole song.
 
+### Changed
+
+- The ACE-Step duration hint now also counts the lyrics (about two bars per sung line at the song's tempo, plus instrumental parts) and uses whichever is longer, the song structure or the lyrics, so songs with many lines get enough time.
+
 ## 2026-12-11
 
 ### Added
