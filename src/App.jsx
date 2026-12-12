@@ -9,7 +9,7 @@ import { AUDIO_ACCEPT, validateAudioFile, formatBytes, canCaptureTabAudio, start
 import { resolveAlternateYouTubeVideos, lookupTrackDuration, parseDurationInput, formatDurationInput } from './youtube';
 import { connectExtensionBridge } from './extensionBridge';
 import { splitBlocks, applyCounts, sectionHeader, meterCheck, formatStructure, plainTags, aceLyrics, aceDuration, formatDuration } from './lyrics';
-import { SongSpec, specInputs, usedSections, usedText, analysisBlock, bpmKeyNote, overwriteNotes, specWrite, canSaveMozart, canSaveAce, canSaveSound } from './spec';
+import { SongSpec, specInputs, usedSections, usedText, analysisBlock, bpmKeyNote, overwriteNotes, specWrite, canSaveMozart, canSaveAce, canSaveMozartLyrics, canSaveAceLyrics, canSaveSound } from './spec';
 
 const readPref = (key, fallback) => {
   try {
@@ -736,7 +736,7 @@ export default function App() {
     const doc = SongSpec.store.update((d) => specWrite(d, result, result.run, { setBpmKey }));
     const saved = SongSpec.store.load() === SongSpec.serialize(doc);
     setSpecText(SongSpec.store.load());
-    const parts = ['Style', canSaveMozart && result.mozart ? 'Mozart AI style' : '', canSaveAce && result.ace ? 'ACE-Step style' : '', 'Structure', result.stems?.length ? 'Stems' : '', canSaveSound && result.sound ? 'Sound' : '', 'Reference', setBpmKey ? 'BPM and key' : ''].filter(Boolean);
+    const parts = ['Style', canSaveMozart && result.mozart ? 'Mozart AI style' : '', canSaveAce && result.ace ? 'ACE-Step style' : '', 'Structure', result.stems?.length ? 'Stems' : '', canSaveMozartLyrics && result.lyrics?.trim() ? 'Mozart AI lyrics' : '', canSaveAceLyrics && result.lyrics?.trim() ? 'ACE-Step lyrics' : '', canSaveSound && result.sound ? 'Sound' : '', 'Reference', setBpmKey ? 'BPM and key' : ''].filter(Boolean);
     setSpecMsg(saved
       ? { ok: true, text: `Saved to the song spec: ${parts.join(', ')}.${!canSaveMozart && result.mozart ? " The Mozart AI prompt isn't saved yet: this song spec version has no section for it." : ''}${!canSaveAce && result.ace ? " The ACE-Step prompt isn't saved yet: this song spec version has no section for it." : ''}` }
       : { ok: false, text: 'This browser blocked saving the song spec (private mode or storage full). Use Download in the Song spec panel instead.' });
