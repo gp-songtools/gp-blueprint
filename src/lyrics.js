@@ -152,9 +152,20 @@ export function aceLyrics(lyrics) {
   }).join('\n');
 }
 
-/** Seconds to ask ACE-Step for so all sections fit: their total + 10, rounded, 60 to 600; 0 when unknown. */
-export function aceDuration(sections) {
-  const total = (sections || []).reduce((n, s) => n + (Number(s.seconds) || 0), 0);
-  if (total <= 0) return 0;
-  return Math.min(600, Math.max(60, Math.round(total + 10)));
+/**
+ * Seconds to ask ACE-Step for so the whole song fits: the longer of the structure's total and a lyric
+ * estimate (sung lines x two bars at the tempo, 3-6 s a line, plus instrumental sections), + 10, 60-600.
+ * 0 when there is nothing to go on.
+ */
+export function aceDuration(sections, lyrics = '', bpm = 0) {
+  const list = sections || [];
+  const total = list.reduce((n, s) => n + (Number(s.seconds) || 0), 0);
+  const lines = String(lyrics || '').split('\n').map((l) => l.trim()).filter((l) => l && !/^\[[^\]]*\]$/.test(l)).length;
+  const tempo = Number(String(bpm || '').replace(/[^\d.]/g, '')) || 0;
+  const perLine = tempo >= 30 ? Math.min(6, Math.max(3, (2 * 4 * 60) / tempo)) : 4;
+  const instrumental = list.filter((s) => !(Number(s.lines) > 0)).reduce((n, s) => n + (Number(s.seconds) || 0), 0);
+  const sung = lines ? lines * perLine + instrumental : 0;
+  const need = Math.max(total, sung);
+  if (need <= 0) return 0;
+  return Math.min(600, Math.max(60, Math.round(need + 10)));
 }

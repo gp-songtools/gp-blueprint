@@ -26,6 +26,18 @@ test('aceDuration sums seconds + 10 and clamps to 60-600', () => {
   assert.equal(aceDuration([]), 0);
 });
 
+test('aceDuration uses the lyrics when they need more time than the structure', () => {
+  const lyr = '[VERSE 1|calm]\n' + Array(40).fill('a line').join('\n') + '\n\n[CHORUS]\nhook';
+  // 41 sung lines at 120 BPM: 4 s each = 164 s, plus a 16 s instrumental intro = 180 s, + 10
+  assert.equal(aceDuration([{ seconds: 16, lines: 0 }, { seconds: 60, lines: 40 }, { seconds: 10, lines: 1 }], lyr, '120'), 190);
+  // the structure wins when it is longer
+  assert.equal(aceDuration([{ seconds: 300, lines: 4 }], 'a\nb\nc\nd', 120), 310);
+  // slow and fast tempos stay within 3-6 s a line; no tempo means 4 s
+  assert.equal(aceDuration([], Array(20).fill('x').join('\n'), 60), 130);
+  assert.equal(aceDuration([], Array(20).fill('x').join('\n'), 200), 70);
+  assert.equal(aceDuration([], Array(20).fill('x').join('\n')), 90);
+});
+
 test('specWrite works with the vendored library and only writes the ACE section when it exists', () => {
   const doc = S.parse ? S.parse('') : S.create?.();
   assert.doesNotThrow(() => specWrite(doc, { style: 'folk', ace: 'folk, warm', sections: [] }, { used: [] }));

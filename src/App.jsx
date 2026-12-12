@@ -1550,7 +1550,7 @@ export default function App() {
                     </div>
                     <p className="text-xs text-slate-500 mt-3">
                       Section tags in ACE-Step's [Name - details] form.
-                      {aceDuration(view.sections) > 0 && ` Set the duration to at least ${aceDuration(view.sections)} seconds so each take sings the whole song.`}
+                      {aceDuration(view.sections, view.lyrics, view.bpm) > 0 && ` Set the duration to at least ${aceDuration(view.sections, view.lyrics, view.bpm)} seconds so each take sings the whole song.`}
                     </p>
                   </div>
                 </article>
