@@ -64,7 +64,7 @@ Try a male voice.
 /** Every chunk of the file that GP Blueprint does not own, as raw text. */
 function notOwned(text) {
   const doc = S.parse(text);
-  const mine = new Set(['style', 'mozart-style', 'ace-step-style', 'structure', 'ace-step-structure', 'stems', 'mozart-lyrics', 'sound', 'reference']);
+  const mine = new Set(['style', 'mozart-style', 'ace-step-style', 'structure', 'ace-step-structure', 'stems', 'mozart-lyrics', 'ace-step-lyrics', 'sound', 'reference']);
   const mineKeys = new Set(['bpm', 'key', 'bpm_key_by', 'schema_version']);
   return {
     sections: doc.sections.filter((s) => !mine.has(s.id)).map((s) => s.head + s.lines.join('')),
@@ -116,7 +116,7 @@ test('with upstream sections: offers them, records what was used, keeps everythi
   assert.equal(S.section(S.parse(after), 'reference').body, 'Artist: Some Artist');
   // Sections land in the canonical order.
   assert.deepEqual(S.parse(after).sections.map((s) => s.id || s.heading),
-    ['idea', 'idea-structure', 'reference', 'analysis', 'style', 'mozart-style', 'ace-step-style', 'structure', 'ace-step-structure', 'stems', 'lyrics', 'My extra section', 'mozart-lyrics', 'sound', 'notes']);
+    ['idea', 'idea-structure', 'reference', 'analysis', 'style', 'mozart-style', 'ace-step-style', 'structure', 'ace-step-structure', 'stems', 'lyrics', 'My extra section', 'mozart-lyrics', 'ace-step-lyrics', 'sound', 'notes']);
 });
 
 test('a second save replaces only Blueprint sections, and Stems are always written', () => {
@@ -133,13 +133,13 @@ test('a second save replaces only Blueprint sections, and Stems are always writt
   assert.match(S.serialize(doc), /\n## ACE-Step style\n<!-- song-spec: by=gp-blueprint [^\n]*-->\nindie folk, female vocal, acoustic guitar\n/);
 });
 
-test('Mozart AI lyrics are written from the Lyrics, and ACE-Step structure from the sections, or left empty without them', () => {
+test('Mozart AI lyrics and ACE-Step lyrics are written from the Lyrics, and ACE-Step structure from the sections, or left empty without them', () => {
   const doc = S.parse('');
   specWrite(doc, { ...RESULT, lyrics: '[VERSE 1|soft|female vocal]\nHello there\n\n[CHORUS: big, layered]\nSing it' }, RUN);
   let parsed = S.parse(S.serialize(doc));
   assert.equal(S.section(parsed, 'mozart-lyrics').body, '[VERSE 1]\nHello there\n\n[CHORUS]\nSing it');
   assert.equal(S.section(parsed, 'ace-step-structure').body, '[Intro - calm, fingerpicked guitar]\n[Verse 1 - wistful]');
-  assert.ok(!S.section(parsed, 'ace-step-lyrics'));
+  assert.equal(S.section(parsed, 'ace-step-lyrics').body, '[Verse 1 - soft, female vocal]\nHello there\n\n[Chorus - big, layered]\nSing it');
   specWrite(doc, { ...RESULT, lyrics: '' }, RUN);
   parsed = S.parse(S.serialize(doc));
   assert.equal(S.section(parsed, 'mozart-lyrics')?.body || '', '');

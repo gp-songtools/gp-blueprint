@@ -2,6 +2,12 @@
 
 All notable changes to GP Blueprint (formerly Suno Style Creator), newest first. The app has no version numbers, so entries are grouped by date.
 
+## 2026-12-15
+
+### Changed
+
+- The song spec keeps both lyrics copies again: "Mozart AI lyrics" (plain section tags) and "ACE-Step lyrics" (`[Name - details]` tags), next to "ACE-Step structure". Lyricpad now rewrites the two lyrics copies from its own lyrics when you copy to the spec, so they no longer keep Blueprint's draft.
+
 ## 2026-12-12
 
 ### Added

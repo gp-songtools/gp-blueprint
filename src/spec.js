@@ -17,6 +17,8 @@ export const canSaveAce = S.SECTIONS.some((s) => s.id === ACE_SECTION);
 // The Lyrics in Mozart AI's plain-tag form and ACE-Step's [Name - details] form (library 1.6.0+).
 export const MOZART_LYRICS_SECTION = 'mozart-lyrics';
 export const canSaveMozartLyrics = S.SECTIONS.some((s) => s.id === MOZART_LYRICS_SECTION);
+export const ACE_LYRICS_SECTION = 'ace-step-lyrics';
+export const canSaveAceLyrics = S.SECTIONS.some((s) => s.id === ACE_LYRICS_SECTION);
 export const ACE_STRUCTURE_SECTION = 'ace-step-structure';
 export const canSaveAceStructure = S.SECTIONS.some((s) => s.id === ACE_STRUCTURE_SECTION);
 // Sound is shared with the person from library 1.4.0; older libraries don't let Blueprint write it.
@@ -78,7 +80,7 @@ export function bpmKeyNote(doc) {
 
 /** Reasons to ask before saving over sections Blueprint owns (hand edits, locks). */
 export function overwriteNotes(doc) {
-  const ids = ['style', ...(canSaveMozart ? [MOZART_SECTION] : []), ...(canSaveAce ? [ACE_SECTION] : []), 'structure', ...(canSaveAceStructure ? [ACE_STRUCTURE_SECTION] : []), 'stems', ...(canSaveMozartLyrics ? [MOZART_LYRICS_SECTION] : []), ...(canSaveSound ? ['sound'] : []), 'reference'];
+  const ids = ['style', ...(canSaveMozart ? [MOZART_SECTION] : []), ...(canSaveAce ? [ACE_SECTION] : []), 'structure', ...(canSaveAceStructure ? [ACE_STRUCTURE_SECTION] : []), 'stems', ...(canSaveMozartLyrics ? [MOZART_LYRICS_SECTION] : []), ...(canSaveAceLyrics ? [ACE_LYRICS_SECTION] : []), ...(canSaveSound ? ['sound'] : []), 'reference'];
   // A Randomash loop file's Sound (no marker, bpm_key_by: gp-randomash) is replaced without asking (owner's choice).
   const fromRandomash = (id) => id === 'sound' && S.setting(doc, 'bpm_key_by') === 'gp-randomash' && !S.section(doc, 'sound')?.by;
   return ids.filter((id) => !fromRandomash(id)).map((id) => S.confirmReason(doc, id, TOOL)).filter(Boolean);
@@ -97,6 +99,7 @@ export function specWrite(doc, r, run, { setBpmKey = true, at } = {}) {
   if (canSaveAce) S.setSection(doc, ACE_SECTION, r.ace || '', opts);
   const lyr = (r.lyrics || '').trim() ? r.lyrics : '';
   if (canSaveMozartLyrics) S.setSection(doc, MOZART_LYRICS_SECTION, lyr ? plainTags(lyr) : '', opts);
+  if (canSaveAceLyrics) S.setSection(doc, ACE_LYRICS_SECTION, lyr ? aceLyrics(lyr, r.aceTags) : '', opts);
   S.setSection(doc, 'structure', r.sections?.length ? formatStructure(r) : '', opts);
   // The song structure as ACE-Step's short section tags, one per section, no lyrics: Gemini's own tags when there is one per section, else converted.
   if (canSaveAceStructure) S.setSection(doc, ACE_STRUCTURE_SECTION, r.sections?.length ? aceLyrics(r.sections.map((s) => s.tags).filter(Boolean).join('\n'), r.aceTags) : '', opts);
