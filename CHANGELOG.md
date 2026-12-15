@@ -2,6 +2,12 @@
 
 All notable changes to GP Blueprint (formerly Suno Style Creator), newest first. The app has no version numbers, so entries are grouped by date.
 
+## 2026-12-15
+
+### Changed
+
+- The song spec keeps both lyrics copies again: "Mozart AI lyrics" (plain section tags) and "ACE-Step lyrics" (`[Name - details]` tags), next to "ACE-Step structure". Lyricpad now rewrites the two lyrics copies from its own lyrics when you copy to the spec, so they no longer keep Blueprint's draft.
+
 ## 2026-12-12
 
 ### Added
@@ -11,7 +17,7 @@ All notable changes to GP Blueprint (formerly Suno Style Creator), newest first.
 ### Changed
 
 - The ACE-Step prompt is now saved to the song spec as "ACE-Step style".
-- The Mozart AI and ACE-Step lyrics are now saved to the song spec, as "Mozart AI lyrics" (plain section tags) and "ACE-Step lyrics" (`[Name - details]` tags).
+- The Mozart AI lyrics (plain section tags) and the song structure as ACE-Step section tags ("ACE-Step structure": one short `[Name - details]` tag per section, no lyrics) are now saved to the song spec.
 - The ACE-Step prompt and lyrics now follow ACE-Step 1.5's own guide: the prompt no longer includes BPM and key (set those in ACE-Step's own fields) and lists the vocals before the instruments, and each lyrics section tag is short, with one or two details, like `[Chorus - explosive]`, and matches the instruments in the prompt.
 - The ACE-Step duration hint now also counts the lyrics (about two bars per sung line at the song's tempo, plus instrumental parts) and uses whichever is longer, the song structure or the lyrics, so songs with many lines get enough time.
 
