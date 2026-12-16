@@ -2,6 +2,12 @@
 
 All notable changes to GP Blueprint (formerly Suno Style Creator), newest first. The app has no version numbers, so entries are grouped by date.
 
+## 2026-12-16
+
+### Changed
+
+- The Suno style, stem and loop prompts now name the era's signature gear where it defines the sound (such as a TR-808, Rhodes or Precision bass, a few at most) and describe the mix in plain words: low end, punch, space, saturation and width.
+
 ## 2026-12-15
 
 ### Changed
