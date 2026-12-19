@@ -2,6 +2,12 @@
 
 All notable changes to GP Blueprint (formerly Suno Style Creator), newest first. The app has no version numbers, so entries are grouped by date.
 
+## 2026-12-19
+
+### Added
+
+- **Name the artist in the style**, under the Suno style prompt: puts "in the style of <artist>" at the front of the prompt you copy and save to the song spec. Suno now accepts a band name there and leans into that band's sound. It's off by default, remembered on this device, and changes only the Suno style; the Mozart AI, ACE-Step, stem and loop prompts stay name-free.
+
 ## 2026-12-16
 
 ### Changed

@@ -4,7 +4,7 @@ import { DEFAULT_MCP_URL, DIRECT_MUSICATLAS_URL } from './mcpConfig';
 
 // The MCP SDK is loaded on demand so it doesn't weigh down the first page load.
 const loadMcp = () => import('./mcp');
-import { listModels, pickDefaultModel, fallbackModels, linkInputs, buildPrompt, generateSunoPrompt, parseSunoText, normalizeYouTubeUrl, fitStylePrompt, STYLE_PROMPT_MAX, HANS_PROMPT_MAX, ACE_PROMPT_MAX, SOUND_PROMPT_MAX } from './gemini';
+import { listModels, pickDefaultModel, fallbackModels, linkInputs, withArtistName, buildPrompt, generateSunoPrompt, parseSunoText, normalizeYouTubeUrl, fitStylePrompt, STYLE_PROMPT_MAX, HANS_PROMPT_MAX, ACE_PROMPT_MAX, SOUND_PROMPT_MAX } from './gemini';
 import { AUDIO_ACCEPT, validateAudioFile, formatBytes, canCaptureTabAudio, startTabAudioCapture, base64ToBlob } from './audio';
 import { resolveAlternateYouTubeVideos, lookupTrackDuration, parseDurationInput, formatDurationInput } from './youtube';
 import { connectExtensionBridge } from './extensionBridge';
@@ -152,6 +152,11 @@ export default function App() {
   const specIn = useMemo(() => specInputs(specDoc), [specDoc]);
   const [useAnalysis, setUseAnalysis] = useState(true);
   const [setBpmKey, setSetBpmKey] = useState(true);
+  // Opt-in: put "in the style of <artist>" at the front of the Suno style (shown, copied and saved).
+  const [nameArtist, setNameArtist] = useState(() => readPref('suno.nameArtist', false));
+  useEffect(() => { writePref('suno.nameArtist', nameArtist); }, [nameArtist]);
+  const styleFor = (r) => (nameArtist && r && !r.example && r.run?.artist && r.style
+    ? withArtistName(r.style, r.run.artist) : { text: r?.style || '', trimmed: false });
   const [specMsg, setSpecMsg] = useState(null); // { ok, text }
   const panelRef = useRef(null);
   useEffect(() => {
@@ -733,7 +738,7 @@ export default function App() {
     if (!result?.run || result.streaming) return;
     const notes = overwriteNotes(SongSpec.parse(SongSpec.store.load() || SongSpec.create()));
     if (notes.length && !window.confirm(`${notes.join('\n')}\n\nReplace them with this result?`)) return;
-    const doc = SongSpec.store.update((d) => specWrite(d, result, result.run, { setBpmKey }));
+    const doc = SongSpec.store.update((d) => specWrite(d, { ...result, style: styleFor(result).text }, result.run, { setBpmKey }));
     const saved = SongSpec.store.load() === SongSpec.serialize(doc);
     setSpecText(SongSpec.store.load());
     const parts = ['Style', canSaveMozart && result.mozart ? 'Mozart AI style' : '', canSaveAce && result.ace ? 'ACE-Step style' : '', 'Structure', canSaveAceStructure && result.sections?.length ? 'ACE-Step structure' : '', result.stems?.length ? 'Stems' : '', canSaveMozartLyrics && result.lyrics?.trim() ? 'Mozart AI lyrics' : '', canSaveSound && result.sound ? 'Sound' : '', 'Reference', setBpmKey ? 'BPM and key' : ''].filter(Boolean);
@@ -778,6 +783,9 @@ export default function App() {
   const view = result || (showExample ? EXAMPLE : null);
   const total = view ? view.sections.reduce((a, sec) => a + (Number(sec.seconds) || 0), 0) : 0;
   const styleMax = STYLE_PROMPT_MAX;
+  const shown = styleFor(view);
+  const shownStyle = shown.text;
+  const shownTrimmed = shown.trimmed || !!view?.styleTrimmed;
   const elapsed = Math.max(0, Math.round((now - startedAt) / 1000));
   const recordElapsed = Math.max(0, Math.round((recordNow - recordStartedAt) / 1000));
   const liveStatus = mcpStage === 'mcp' ? `Asking MusicAtlas: ${mcpStep}…`
@@ -1420,25 +1428,25 @@ export default function App() {
                     <h3 className="bp-result-heading flex items-center gap-2">
                       <Play aria-hidden="true" className="w-4 h-4 fill-current" /> Suno Style Prompt
                     </h3>
-                    {copyButton(view.style, 'tags', 'Copy', 'Copy style prompt')}
+                    {copyButton(shownStyle, 'tags', 'Copy', 'Copy style prompt')}
                   </div>
                   <div className="p-6">
-                    {view.style ? (
+                    {shownStyle ? (
                       <p className="text-base leading-relaxed text-slate-200 whitespace-pre-wrap">
-                        <span className="block mb-2 font-medium text-slate-100">{view.style.split('\n')[0]}</span>
-                        {view.style.split('\n').slice(1).join('\n').trim()}
+                        <span className="block mb-2 font-medium text-slate-100">{shownStyle.split('\n')[0]}</span>
+                        {shownStyle.split('\n').slice(1).join('\n').trim()}
                       </p>
                     ) : waiting(view.streaming ? 'Writing the style prompt…' : 'No style prompt.')}
-                    {view.style && (
+                    {shownStyle && (
                     <div className="mt-4 flex flex-wrap items-center gap-2 text-xs text-slate-500">
                       <span className={
-                        view.style.length > styleMax ? 'text-red-400 font-medium'
-                          : view.style.length > styleMax * 0.9 ? 'text-amber-300 font-medium'
+                        shownStyle.length > styleMax ? 'text-red-400 font-medium'
+                          : shownStyle.length > styleMax * 0.9 ? 'text-amber-300 font-medium'
                           : 'text-emerald-400 font-medium'
                       }>
-                        {view.style.length.toLocaleString()} / {styleMax.toLocaleString()} chars
+                        {shownStyle.length.toLocaleString()} / {styleMax.toLocaleString()} chars
                       </span>
-                      {view.styleTrimmed && (
+                      {shownTrimmed && (
                         <>
                           <span className="w-1 h-1 rounded-full bg-slate-600"></span>
                           <span className="text-amber-300">Shortened to fit</span>
@@ -1455,6 +1463,12 @@ export default function App() {
                         </>
                       )}
                     </div>
+                    )}
+                    {!view.example && view.run?.artist && (
+                    <label className="mt-3 flex items-start gap-2 text-xs text-slate-400 cursor-pointer">
+                      <input type="checkbox" name="name-artist-in-style" checked={nameArtist} onChange={(e) => setNameArtist(e.target.checked)} className="mt-0.5 accent-purple-500" />
+                      <span>Name the artist in the style (“in the style of {view.run.artist}”). Suno now accepts a band name here and leans into that band’s sound. Only this style prompt changes: copy and Save to song spec use it, while the Mozart AI, ACE-Step, stem and loop prompts stay name-free.</span>
+                    </label>
                     )}
                   </div>
                 </article>

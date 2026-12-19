@@ -17,3 +17,13 @@ test('style, stems and loop ask for era-accurate named gear and a plain-words mi
   const mozart = p.slice(p.indexOf('@@MOZART'), p.indexOf('@@ACE'));
   assert.doesNotMatch(mozart, /TR-808/, 'Mozart brief unchanged');
 });
+
+test('withArtistName puts the artist first and keeps the style within the limit', async () => {
+  const { withArtistName, STYLE_PROMPT_MAX } = await import('../src/gemini.js');
+  assert.deepEqual(withArtistName('grunge, fuzz guitars\nLoud.', 'Nirvana'), { text: 'in the style of Nirvana, grunge, fuzz guitars\nLoud.', trimmed: false });
+  assert.deepEqual(withArtistName('grunge', ''), { text: 'grunge', trimmed: false });
+  const long = 'tags, more tags\n' + 'A sentence about the sound. '.repeat(40);
+  const r = withArtistName(long, '  Daft   Punk ');
+  assert.ok(r.text.startsWith('in the style of Daft Punk, tags'));
+  assert.ok(r.text.length <= STYLE_PROMPT_MAX && r.trimmed);
+});

@@ -89,6 +89,20 @@ export function fitStylePrompt(text, max = STYLE_PROMPT_MAX) {
   return { text: (cut > 0 ? head.slice(0, cut) : head).trim(), trimmed: true };
 }
 
+/**
+ * Opt-in: "in the style of <artist>, " at the front of the style prompt, still within `max`.
+ * Suno accepts a band name in a custom style since about December 2026 (owner's test, 2026-12-19:
+ * Radiohead and Nirvana both went through unflagged and sounded like the band). Off by default;
+ * Gemini's own style text stays name-free, so turning it off restores the old prompt.
+ */
+export function withArtistName(style, artist, max = STYLE_PROMPT_MAX) {
+  const name = String(artist || '').replace(/\s+/g, ' ').trim().slice(0, 100);
+  const text = String(style || '').trim();
+  if (!name || !text) return { text, trimmed: false };
+  const prefix = `in the style of ${name}, `;
+  const fit = fitStylePrompt(text, max - prefix.length);
+  return { text: prefix + fit.text, trimmed: fit.trimmed };
+}
 
 /**
  * A YouTube or YouTube Music track link as the canonical watch URL Gemini
