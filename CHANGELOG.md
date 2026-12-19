@@ -6,7 +6,11 @@ All notable changes to GP Blueprint (formerly Suno Style Creator), newest first.
 
 ### Added
 
-- **Name the artist in the style**, under the Suno style prompt: puts "in the style of <artist>" at the front of the prompt you copy and save to the song spec. Suno now accepts a band name there and leans into that band's sound. It's off by default, remembered on this device, and changes only the Suno style; the Mozart AI, ACE-Step, stem and loop prompts stay name-free.
+- **Name the artist in the style**, under the Suno style prompt: puts "in the style of <artist>" at the front of the prompt you copy and save to the song spec. Suno accepts many band names there and leans into their sound. It's off by default, remembered on this device, and changes only the Suno style; the Mozart AI, ACE-Step, stem and loop prompts stay name-free.
+
+### Changed
+
+- Name the artist in the style now says Suno refuses some names, and warns when your artist is one Suno refused in testing (Deftones, Metallica and Daft Punk so far). The style works without the name.
 
 ## 2026-12-16
 
