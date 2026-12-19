@@ -27,3 +27,11 @@ test('withArtistName puts the artist first and keeps the style within the limit'
   assert.ok(r.text.startsWith('in the style of Daft Punk, tags'));
   assert.ok(r.text.length <= STYLE_PROMPT_MAX && r.trimmed);
 });
+
+test('sunoRefusedArtist knows the names Suno refused in testing, case-insensitively', async () => {
+  const { sunoRefusedArtist } = await import('../src/gemini.js');
+  assert.equal(sunoRefusedArtist(' Daft  Punk '), true);
+  assert.equal(sunoRefusedArtist('METALLICA'), true);
+  assert.equal(sunoRefusedArtist('Nirvana'), false);
+  assert.equal(sunoRefusedArtist(''), false);
+});

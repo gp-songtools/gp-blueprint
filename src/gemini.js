@@ -95,6 +95,11 @@ export function fitStylePrompt(text, max = STYLE_PROMPT_MAX) {
  * Radiohead and Nirvana both went through unflagged and sounded like the band). Off by default;
  * Gemini's own style text stays name-free, so turning it off restores the old prompt.
  */
+// Names Suno refused in the owner's tests (2026-12-19), with or without lyrics; Radiohead, Nirvana, Journey,
+// Foreigner and Curtis Mayfield went through. Suno changes this list without notice, so it is only a hint.
+export const SUNO_REFUSED_ARTISTS = ['deftones', 'metallica', 'daft punk'];
+export const sunoRefusedArtist = (artist) => SUNO_REFUSED_ARTISTS.includes(String(artist || '').replace(/\s+/g, ' ').trim().toLowerCase());
+
 export function withArtistName(style, artist, max = STYLE_PROMPT_MAX) {
   const name = String(artist || '').replace(/\s+/g, ' ').trim().slice(0, 100);
   const text = String(style || '').trim();

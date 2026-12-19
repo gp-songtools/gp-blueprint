@@ -4,7 +4,7 @@ import { DEFAULT_MCP_URL, DIRECT_MUSICATLAS_URL } from './mcpConfig';
 
 // The MCP SDK is loaded on demand so it doesn't weigh down the first page load.
 const loadMcp = () => import('./mcp');
-import { listModels, pickDefaultModel, fallbackModels, linkInputs, withArtistName, buildPrompt, generateSunoPrompt, parseSunoText, normalizeYouTubeUrl, fitStylePrompt, STYLE_PROMPT_MAX, HANS_PROMPT_MAX, ACE_PROMPT_MAX, SOUND_PROMPT_MAX } from './gemini';
+import { listModels, pickDefaultModel, fallbackModels, linkInputs, withArtistName, sunoRefusedArtist, buildPrompt, generateSunoPrompt, parseSunoText, normalizeYouTubeUrl, fitStylePrompt, STYLE_PROMPT_MAX, HANS_PROMPT_MAX, ACE_PROMPT_MAX, SOUND_PROMPT_MAX } from './gemini';
 import { AUDIO_ACCEPT, validateAudioFile, formatBytes, canCaptureTabAudio, startTabAudioCapture, base64ToBlob } from './audio';
 import { resolveAlternateYouTubeVideos, lookupTrackDuration, parseDurationInput, formatDurationInput } from './youtube';
 import { connectExtensionBridge } from './extensionBridge';
@@ -1467,8 +1467,11 @@ export default function App() {
                     {!view.example && view.run?.artist && (
                     <label className="mt-3 flex items-start gap-2 text-xs text-slate-400 cursor-pointer">
                       <input type="checkbox" name="name-artist-in-style" checked={nameArtist} onChange={(e) => setNameArtist(e.target.checked)} className="mt-0.5 accent-purple-500" />
-                      <span>Name the artist in the style (“in the style of {view.run.artist}”). Suno now accepts a band name here and leans into that band’s sound. Only this style prompt changes: copy and Save to song spec use it, while the Mozart AI, ACE-Step, stem and loop prompts stay name-free.</span>
+                      <span>Name the artist in the style (“in the style of {view.run.artist}”). Suno accepts many artist names and leans into their sound, but refuses some; if it refuses this one, untick this and send the style without it. Only this style prompt changes: copy and Save to song spec use it, while the Mozart AI, ACE-Step, stem and loop prompts stay name-free.</span>
                     </label>
+                    )}
+                    {!view.example && view.run?.artist && sunoRefusedArtist(view.run.artist) && (
+                    <p className="mt-2 text-xs text-amber-300">Suno refused “{view.run.artist}” in a test on December 19, 2026, so it will probably refuse this name. The style works without it.</p>
                     )}
                   </div>
                 </article>
