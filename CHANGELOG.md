@@ -2,6 +2,12 @@
 
 All notable changes to GP Blueprint (formerly Suno Style Creator), newest first. The app has no version numbers, so entries are grouped by date.
 
+## 2026-12-22
+
+### Fixed
+
+- When MusicAtlas's daily request limit is used up, Blueprint now says so in one plain message (it resets within 24 hours) and stops asking MusicAtlas for the rest of that run, instead of showing the raw error for each lookup. The prompt is still written, without MusicAtlas data.
+
 ## 2026-12-19
 
 ### Added
