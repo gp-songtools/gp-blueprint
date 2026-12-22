@@ -49,6 +49,7 @@ export function resultToText(result) {
   return parts.join('\n\n');
 }
 
+const QUOTA = /\(429\)|quota exceeded/i;
 const TRANSIENT = /\b5\d\d\b|non-JSON|timed out|rate limit|too many/i;
 
 // Retry once after a short pause when the server reports a temporary failure.
@@ -56,7 +57,7 @@ async function callWithRetry(fn, pauseMs = 1500) {
   try {
     return await fn();
   } catch (err) {
-    if (!TRANSIENT.test(err?.message || '')) throw err;
+    if (QUOTA.test(err?.message || '') || !TRANSIENT.test(err?.message || '')) throw err;
     await new Promise((res) => setTimeout(res, pauseMs));
     return fn();
   }
@@ -124,7 +125,7 @@ export async function gatherMusicContext(url, { artist, song }, onStep) {
   // One call at a time: when the calls ran in parallel, MusicAtlas answered
   // all but the first with server errors (likely a concurrency limit).
   const context = { toolsUsed: [], warnings: [], measured: {} };
-  for (const [key, tool, args, label] of calls) {
+  for (const [i, [key, tool, args, label]] of calls.entries()) {
     onStep?.(label);
     try {
       const text = await callWithRetry(() => callTool(client, tools, tool, args));
@@ -144,6 +145,11 @@ export async function gatherMusicContext(url, { artist, song }, onStep) {
       if (/\(404\)/.test(err?.message || '')) {
         const subject = args.track ? `"${args.track}" by ${artist}` : `"${artist}"`;
         context.warnings.push(`MusicAtlas has no ${label} data for ${subject} yet. If it's a newer release, MusicAtlas may still be analysing it: try again in a minute. Otherwise check the spelling. Continued without it.`);
+      } else if (QUOTA.test(err?.message || '')) {
+        // The daily quota won't come back during this run: skip the remaining calls.
+        const missed = calls.slice(i).map((c) => c[3]).join(', ');
+        context.warnings.push(`MusicAtlas has used up its daily request limit (HTTP 429); it resets within 24 hours. Continued without ${missed}.`);
+        break;
       } else {
         context.warnings.push(`${tool}: ${err?.message || err}`);
       }
