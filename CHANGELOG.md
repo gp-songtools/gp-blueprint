@@ -2,6 +2,17 @@
 
 All notable changes to GP Blueprint (formerly Suno Style Creator), newest first. The app has no version numbers, so entries are grouped by date.
 
+## 2026-12-24
+
+### Added
+
+- **Build from a clip alone:** upload or record a song or clip and leave the artist and title empty. If the clip has no sung words, Gemini now builds a full song structure from its genre, with a fitting vocal and original lyrics, instead of an all-instrumental outline. Genres that are normally instrumental stay instrumental unless you enter a Lyrical Topic. A note above the structure says when this happened.
+
+### Changed
+
+- **Audio Clip** (was Reference Audio) now sits right under Artist and Song Title, followed by the YouTube link.
+- A song title without an artist is no longer sent to Gemini or used to identify the song; it is only saved as a label in the song spec.
+
 ## 2026-12-22
 
 ### Fixed

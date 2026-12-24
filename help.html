@@ -151,7 +151,7 @@ footer a:hover { color: var(--bp-ink); }
       <h2>1. Quick start</h2>
       <ol>
         <li><strong>Paste your Gemini API key.</strong> Get a free key from <a href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer">Google AI Studio</a> and paste it into <strong>Gemini API Key</strong>. Blueprint automatically picks the newest available Flash model. (Your key goes straight from your browser to Google.)</li>
-        <li><strong>Give Blueprint a reference.</strong> Enter an <strong>Artist Name</strong> (and optional <strong>Song Title</strong>), or attach audio directly via a <strong>YouTube link</strong>, <strong>Record tab audio</strong>, or <strong>Upload audio file</strong>. Artist Name is optional whenever audio is attached.</li>
+        <li><strong>Give Blueprint a reference.</strong> Enter an <strong>Artist Name</strong> (and optional <strong>Song Title</strong>), or attach audio directly via a <strong>YouTube link</strong>, <strong>Record tab audio</strong>, or <strong>Upload audio file</strong>. With a recording or uploaded file, that clip is all you need: no artist or title. A song title only counts together with its artist.</li>
         <li><strong>Optional: paste reference lyrics &amp; topic.</strong> Pasting the reference song’s lyrics lets Blueprint count exact lines and syllables locally so Gemini matches the real meter and rhyme scheme without copying any lyrics.</li>
         <li><strong>Press Generate Prompt.</strong> Results stream live. Copy individual sections or click <strong>Save to song spec</strong> to share them with other GP Song Tools.</li>
       </ol>
@@ -176,6 +176,7 @@ footer a:hover { color: var(--bp-ink); }
           <span class="badge">Lossless / Local</span>
           <h3>Upload audio file</h3>
           <p>Pick or drag-and-drop an MP3, WAV, M4A, FLAC, OGG, AAC, AIFF, or WebM file (up to 100 MB). Files over 14 MB upload automatically via Gemini’s Files API and are deleted right after the run.</p>
+          <p>Good for your own or unlisted songs: leave Artist and Song Title empty and MusicAtlas is skipped. If the clip has sung words, the structure follows the clip. If it has none, Gemini builds a full structure from the clip’s genre and writes lyrics for it, unless that genre is normally instrumental. Add a <strong>Lyrical Topic</strong> to always get lyrics.</p>
         </div>
       </div>
 
@@ -202,7 +203,7 @@ footer a:hover { color: var(--bp-ink); }
       <ol>
         <li>Unzip <code>gp-blueprint-companion.zip</code>.</li>
         <li>Open <code>chrome://extensions</code> (or <code>edge://extensions</code>) and switch on <strong>Developer mode</strong> (top right).</li>
-        <li>Click <strong>Load unpacked</strong> and pick the unzipped <code>gp-blueprint-companion</code> folder, then refresh GP Blueprint. You’ll see a green <strong>Extension connected</strong> badge in Reference Audio.</li>
+        <li>Click <strong>Load unpacked</strong> and pick the unzipped <code>gp-blueprint-companion</code> folder, then refresh GP Blueprint. You’ll see a green <strong>Extension connected</strong> badge in Audio Clip.</li>
       </ol>
 
       <h3>Two hands-free ways to use the extension</h3>
