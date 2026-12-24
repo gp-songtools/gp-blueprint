@@ -536,7 +536,7 @@ export default function App() {
       return;
     }
     if (!artistValue && !activeAudio) {
-      showValidation('reference-artist', 'Please enter an artist name, or attach an audio file or tab recording.');
+      showValidation('reference-artist', 'Enter an artist name, or add an audio clip (no artist needed).');
       return;
     }
     if (!customKey.trim()) {
@@ -588,7 +588,7 @@ export default function App() {
         : songValue ? "Gemini's estimate from what it knows about the song"
         : "Gemini's guess for this artist's typical sound",
       why: !useMcp ? 'MusicAtlas is turned off, so nothing was measured.'
-        : !artistValue ? 'Add an artist and song title to get MusicAtlas measurements.'
+        : !artistValue ? 'MusicAtlas was skipped because no artist was given.'
         : !songValue ? 'Add a song title to get MusicAtlas measurements.'
         : 'MusicAtlas had no measurement for this song.',
     };
@@ -605,7 +605,7 @@ export default function App() {
         ace: ace.text, aceTrimmed: ace.trimmed, sound: sound.text, soundTrimmed: sound.trimmed,
         bpm: measured.bpm || p.bpm, key: measured.key || p.key,
         measured: { bpm: !!measured.bpm, key: !!measured.key }, origin,
-        source, streaming: !final, check: final ? meterCheck(sections, p.lyrics) : '',
+        source: p.noVocals && activeAudio && !artistValue && !blocks.length ? `No sung words heard in your ${clipLabel}, so Gemini built this structure from its genre.` : source, streaming: !final, check: final ? meterCheck(sections, p.lyrics) : '',
         run: { artist: artistValue, song: songValue, youtube: listenedYoutube, used: specUsed },
       };
     };
@@ -698,7 +698,7 @@ export default function App() {
         }
         if (!reply) {
           audioNote = /music\.youtube\.com/i.test(youtubeRaw)
-            ? "Gemini can't open this YouTube Music track and no public youtube.com fallback worked, so this result is without the recording. To let Gemini hear it, use Record tab audio or Upload audio file below. "
+            ? "Gemini can't open this YouTube Music track and no public youtube.com fallback worked, so this result is without the recording. To let Gemini hear it, use Record tab audio or Upload audio file under Audio Clip. "
             : "Gemini couldn't open that YouTube video or find a working public alternate, so this result is without the recording. ";
           if (!blocks.length) source = noAudioSource;
           origin.gemini = songValue ? "Gemini's estimate from what it knows about the song" : "Gemini's guess for this artist's typical sound";
@@ -854,13 +854,13 @@ export default function App() {
           <section className="bp-form" aria-labelledby="reference-title">
             <div className="bp-form-panel">
               <h2 className="bp-form-heading" id="reference-title">Track reference</h2>
-              <p>You’ll need an artist name (or attached audio) and a Gemini API key.</p>
+              <p>Enter an artist, or just add an audio clip. You’ll also need a Gemini API key.</p>
               <div ref={panelRef} className="bp-song-spec" />
               <div className="space-y-4 mb-4">
                 <div className="space-y-2">
                   <label htmlFor="reference-artist" className="text-sm font-medium text-slate-300 flex items-center gap-2">
                     <Mic2 aria-hidden="true" className="w-4 h-4 text-purple-400" /> Artist Name{' '}
-                    {audioClip ? <span className="text-xs text-slate-500">(Optional with audio)</span> : <span className="text-red-400">*</span>}
+                    {audioClip ? <span className="text-xs text-slate-500">(Optional with an audio clip)</span> : <span className="text-red-400">*</span>}
                   </label>
                   <input
                     type="text"
@@ -879,110 +879,29 @@ export default function App() {
                 </div>
                 <div className="space-y-2">
                   <label htmlFor="reference-song" className="text-sm font-medium text-slate-300 flex items-center gap-2">
-                    <Disc aria-hidden="true" className="w-4 h-4 text-indigo-400" /> Song Title <span className="text-xs text-slate-500">(Optional)</span>
+                    <Disc aria-hidden="true" className="w-4 h-4 text-indigo-400" /> Song Title <span className="text-xs text-slate-500">(Optional, needs the artist)</span>
                   </label>
                   <input
                     type="text"
                     id="reference-song" name="reference-song" autoComplete="off" value={song}
+                    aria-describedby={song.trim() && !artist.trim() ? 'reference-song-help' : undefined}
                     onChange={(e) => setSong(e.target.value)}
                     placeholder="e.g. One More Time…"
                     className="w-full bg-slate-800 border border-slate-700 rounded-lg px-4 py-3 text-white placeholder-slate-500"
                     onKeyDown={(e) => e.key === 'Enter' && generatePrompt()}
                   />
+                  {song.trim() && !artist.trim() && (
+                    <p id="reference-song-help" className="text-xs text-amber-300">
+                      Without an artist, the title is only saved as a label in the song spec. It isn’t used to look up the song.
+                    </p>
+                  )}
                 </div>
               </div>
               
-              {(specIn.topic || specIn.lyrics || specIn.analysis) && (
-                <div className="mb-6 p-3 rounded-lg border border-slate-700 bg-slate-800/40 space-y-2 text-xs text-slate-300">
-                  <p className="font-medium text-slate-200">From the song spec <span className="text-slate-500 font-normal">(optional)</span></p>
-                  {specIn.topic && (
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="flex-1 min-w-0 break-words">Topic from {SongSpec.toolName(specIn.topic.by)}: “{specIn.topic.text}”</span>
-                      {topic.trim() === specIn.topic.text
-                        ? <span className="text-emerald-400">In use</span>
-                        : <button type="button" onClick={() => setTopic(specIn.topic.text)} className="px-2 py-1 rounded border border-slate-600 hover:bg-slate-700">Use as topic</button>}
-                    </div>
-                  )}
-                  {specIn.lyrics && (
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="flex-1 min-w-0">Lyrics from {SongSpec.toolName(specIn.lyrics.by)} ({specIn.lyrics.text.split('\n').filter((l) => l.trim() && !/^\s*\[[^\]]*\]\s*$/.test(l)).length} lines)</span>
-                      {lyrics.trim() && SongSpec.normalize(lyrics) === SongSpec.normalize(specIn.lyrics.text)
-                        ? <span className="text-emerald-400">In use</span>
-                        : <button type="button" onClick={() => setLyrics(specIn.lyrics.text)} className="px-2 py-1 rounded border border-slate-600 hover:bg-slate-700">Use for the structure</button>}
-                    </div>
-                  )}
-                  {specIn.analysis && (
-                    <label className="flex items-center gap-2 cursor-pointer">
-                      <input type="checkbox" name="include-song-analysis" checked={useAnalysis} onChange={(e) => setUseAnalysis(e.target.checked)} className="accent-purple-500" />
-                      Add {SongSpec.toolName(specIn.analysis.by)}'s analysis to the prompt (tempo, key, mood, instruments)
-                    </label>
-                  )}
-                </div>
-              )}
-
-              <div className="mb-6 space-y-2">
-                <label htmlFor="reference-topic" className="text-sm font-medium text-slate-300 flex items-center gap-2">
-                  <MessageSquare aria-hidden="true" className="w-4 h-4 text-pink-400" /> Lyrical Topic <span className="text-xs text-slate-500">(Optional)</span>
-                </label>
-                <input
-                  type="text"
-                  id="reference-topic" name="reference-topic" autoComplete="off" value={topic}
-                  onChange={(e) => setTopic(e.target.value)}
-                  placeholder="e.g. A robot learning to dance…"
-                  className="w-full bg-slate-800 border border-slate-700 rounded-lg px-4 py-3 text-white placeholder-slate-500"
-                  onKeyDown={(e) => e.key === 'Enter' && generatePrompt()}
-                />
-              </div>
-
-              <div className="mb-6 space-y-2">
-                <label htmlFor="reference-lyrics" className="text-sm font-medium text-slate-300 flex items-center gap-2">
-                  <ClipboardList aria-hidden="true" className="w-4 h-4 text-sky-400" /> Paste Song Lyrics <span className="text-xs text-slate-500">(Optional, for an accurate structure)</span>
-                </label>
-                <textarea
-                  id="reference-lyrics" name="reference-lyrics" autoComplete="off" value={lyrics}
-                  onChange={(e) => setLyrics(e.target.value)}
-                  rows={5}
-                  placeholder={'Paste the reference song\'s lyrics to measure its real line counts, rhyme and meter.\nThey are only analyzed, never copied into the results.'}
-                  className="w-full bg-slate-800 border border-slate-700 rounded-lg px-4 py-3 text-sm text-white placeholder-slate-500 font-mono leading-relaxed resize-y"
-                />
-                {lyrics.trim() && (
-                  <p className="text-xs text-sky-400">
-                    {lyrics.trim().split('\n').filter((l) => l.trim()).length} lines pasted. The app will count their lines and syllables exactly.
-                  </p>
-                )}
-              </div>
-
-              <div className="mb-6 space-y-2">
-                <label className="text-sm font-medium text-slate-300 flex items-center gap-2" htmlFor="youtube-link">
-                  <Headphones aria-hidden="true" className="w-4 h-4 text-red-400" /> YouTube Link <span className="text-xs text-slate-500">(Optional, Gemini listens to it)</span>
-                </label>
-                <input
-                  id="youtube-link"
-                  name="youtube-link" spellCheck={false}
-                  type="url"
-                  inputMode="url"
-                  value={youtube}
-                  aria-invalid={fieldValidation('youtube-link') || undefined}
-                  aria-describedby={fieldValidation('youtube-link') ? 'youtube-link-error' : 'youtube-help'}
-                  onChange={(e) => {
-                    setYoutube(e.target.value);
-                    if (fieldValidation('youtube-link')) setValidation(null);
-                  }}
-                  placeholder="https://youtu.be/…"
-                  autoComplete="off"
-                  className="w-full bg-slate-800 border border-slate-700 rounded-lg px-4 py-3 text-sm text-white placeholder-slate-500 font-mono"
-                  onKeyDown={(e) => e.key === 'Enter' && generatePrompt()}
-                />
-                {validationMessage('youtube-link')}
-                <p id="youtube-help" className="text-xs text-slate-500">
-                  Gemini hears the actual recording for instruments, vocals, production and structure. Free on Gemini's free tier (Google allows about 8 hours of YouTube audio a day); a key with billing turned on pays for roughly 25,000 tokens per 4-minute song. If Gemini refuses a YouTube Music link, Blueprint automatically looks for a public youtube.com video of the song—or you can record/upload the audio below.
-                </p>
-              </div>
-
               <div className="mb-6 space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-sm font-medium text-slate-300 flex items-center gap-2">
-                    <FileAudio aria-hidden="true" className="w-4 h-4 text-purple-400" /> Reference Audio <span className="text-xs text-slate-500">(Optional, record a tab or upload a file)</span>
+                    <FileAudio aria-hidden="true" className="w-4 h-4 text-purple-400" /> Audio Clip <span className="text-xs text-slate-500">(Optional, no artist or title needed)</span>
                   </span>
                   {extVersion && (
                     <span className="text-xs font-medium px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
@@ -1002,6 +921,9 @@ export default function App() {
                     e.target.value = '';
                   }}
                 />
+                <p className="text-xs text-slate-500">
+                  Gemini listens to the clip and writes the prompts, structure and lyrics from it. If it has no sung words, the structure comes from its genre.
+                </p>
                 {recording ? (
                   <div className="p-3.5 rounded-lg border border-red-500/50 bg-red-950/20 space-y-3" role="status">
                     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1236,6 +1158,93 @@ export default function App() {
                 )}
                 {audioError && <p role="alert" className="text-xs text-red-300">{audioError}</p>}
                 {validationMessage('audio-input')}
+              </div>
+
+              <div className="mb-6 space-y-2">
+                <label className="text-sm font-medium text-slate-300 flex items-center gap-2" htmlFor="youtube-link">
+                  <Headphones aria-hidden="true" className="w-4 h-4 text-red-400" /> YouTube Link <span className="text-xs text-slate-500">(Optional, Gemini listens to it)</span>
+                </label>
+                <input
+                  id="youtube-link"
+                  name="youtube-link" spellCheck={false}
+                  type="url"
+                  inputMode="url"
+                  value={youtube}
+                  aria-invalid={fieldValidation('youtube-link') || undefined}
+                  aria-describedby={fieldValidation('youtube-link') ? 'youtube-link-error' : 'youtube-help'}
+                  onChange={(e) => {
+                    setYoutube(e.target.value);
+                    if (fieldValidation('youtube-link')) setValidation(null);
+                  }}
+                  placeholder="https://youtu.be/…"
+                  autoComplete="off"
+                  className="w-full bg-slate-800 border border-slate-700 rounded-lg px-4 py-3 text-sm text-white placeholder-slate-500 font-mono"
+                  onKeyDown={(e) => e.key === 'Enter' && generatePrompt()}
+                />
+                {validationMessage('youtube-link')}
+                <p id="youtube-help" className="text-xs text-slate-500">
+                  Gemini hears the actual recording for instruments, vocals, production and structure. Free on Gemini's free tier (Google allows about 8 hours of YouTube audio a day); a key with billing turned on pays for roughly 25,000 tokens per 4-minute song. If Gemini refuses a YouTube Music link, Blueprint automatically looks for a public youtube.com video of the song—or you can record/upload the audio above.
+                </p>
+              </div>
+
+              {(specIn.topic || specIn.lyrics || specIn.analysis) && (
+                <div className="mb-6 p-3 rounded-lg border border-slate-700 bg-slate-800/40 space-y-2 text-xs text-slate-300">
+                  <p className="font-medium text-slate-200">From the song spec <span className="text-slate-500 font-normal">(optional)</span></p>
+                  {specIn.topic && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="flex-1 min-w-0 break-words">Topic from {SongSpec.toolName(specIn.topic.by)}: “{specIn.topic.text}”</span>
+                      {topic.trim() === specIn.topic.text
+                        ? <span className="text-emerald-400">In use</span>
+                        : <button type="button" onClick={() => setTopic(specIn.topic.text)} className="px-2 py-1 rounded border border-slate-600 hover:bg-slate-700">Use as topic</button>}
+                    </div>
+                  )}
+                  {specIn.lyrics && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="flex-1 min-w-0">Lyrics from {SongSpec.toolName(specIn.lyrics.by)} ({specIn.lyrics.text.split('\n').filter((l) => l.trim() && !/^\s*\[[^\]]*\]\s*$/.test(l)).length} lines)</span>
+                      {lyrics.trim() && SongSpec.normalize(lyrics) === SongSpec.normalize(specIn.lyrics.text)
+                        ? <span className="text-emerald-400">In use</span>
+                        : <button type="button" onClick={() => setLyrics(specIn.lyrics.text)} className="px-2 py-1 rounded border border-slate-600 hover:bg-slate-700">Use for the structure</button>}
+                    </div>
+                  )}
+                  {specIn.analysis && (
+                    <label className="flex items-center gap-2 cursor-pointer">
+                      <input type="checkbox" name="include-song-analysis" checked={useAnalysis} onChange={(e) => setUseAnalysis(e.target.checked)} className="accent-purple-500" />
+                      Add {SongSpec.toolName(specIn.analysis.by)}'s analysis to the prompt (tempo, key, mood, instruments)
+                    </label>
+                  )}
+                </div>
+              )}
+
+              <div className="mb-6 space-y-2">
+                <label htmlFor="reference-topic" className="text-sm font-medium text-slate-300 flex items-center gap-2">
+                  <MessageSquare aria-hidden="true" className="w-4 h-4 text-pink-400" /> Lyrical Topic <span className="text-xs text-slate-500">(Optional)</span>
+                </label>
+                <input
+                  type="text"
+                  id="reference-topic" name="reference-topic" autoComplete="off" value={topic}
+                  onChange={(e) => setTopic(e.target.value)}
+                  placeholder="e.g. A robot learning to dance…"
+                  className="w-full bg-slate-800 border border-slate-700 rounded-lg px-4 py-3 text-white placeholder-slate-500"
+                  onKeyDown={(e) => e.key === 'Enter' && generatePrompt()}
+                />
+              </div>
+
+              <div className="mb-6 space-y-2">
+                <label htmlFor="reference-lyrics" className="text-sm font-medium text-slate-300 flex items-center gap-2">
+                  <ClipboardList aria-hidden="true" className="w-4 h-4 text-sky-400" /> Paste Song Lyrics <span className="text-xs text-slate-500">(Optional, for an accurate structure)</span>
+                </label>
+                <textarea
+                  id="reference-lyrics" name="reference-lyrics" autoComplete="off" value={lyrics}
+                  onChange={(e) => setLyrics(e.target.value)}
+                  rows={5}
+                  placeholder={'Paste the reference song\'s lyrics to measure its real line counts, rhyme and meter.\nThey are only analyzed, never copied into the results.'}
+                  className="w-full bg-slate-800 border border-slate-700 rounded-lg px-4 py-3 text-sm text-white placeholder-slate-500 font-mono leading-relaxed resize-y"
+                />
+                {lyrics.trim() && (
+                  <p className="text-xs text-sky-400">
+                    {lyrics.trim().split('\n').filter((l) => l.trim()).length} lines pasted. The app will count their lines and syllables exactly.
+                  </p>
+                )}
               </div>
 
               <div className="mb-6 space-y-3 border-t border-slate-800 pt-6">

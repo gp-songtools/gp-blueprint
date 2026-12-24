@@ -18,7 +18,7 @@ Hands-free YouTube Music audio capture for [GP Blueprint](https://gp-songtools.g
 4. The extension restarts the song at `0:00` (optional), records the tab audio while keeping it audible, pauses playback the exact moment the song ends (or the queue tries to advance), and sends the audio + artist, title, and link straight into GP Blueprint.
 
 ### 2. Directly from GP Blueprint (paste a link & walk away)
-1. Open [GP Blueprint](https://gp-songtools.github.io/gp-blueprint/) — you'll see an **Extension connected** badge in the Reference Audio section.
+1. Open [GP Blueprint](https://gp-songtools.github.io/gp-blueprint/) — you'll see an **Extension connected** badge in the Audio Clip section.
 2. Paste a `music.youtube.com` link and click **Open & record with extension**.
 3. Pick the newly opened YouTube Music tab in Chrome's share prompt.
 4. The extension restarts the track from `0:00`, streams live song progress to GP Blueprint, stops recording the exact moment the song ends, closes the YouTube Music tab, and switches back to GP Blueprint.

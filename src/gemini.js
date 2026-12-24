@@ -141,21 +141,26 @@ export function linkInputs(search) {
 }
 
 export function buildPrompt({ artist, song, topic, lyrics, blocks = [], reference = '', hasAudio = false }) {
+  // A title without an artist says nothing reliable (often the person's own unlisted track), so Gemini never sees it.
   const subject = artist
     ? (song ? `the song "${song}" by ${artist}` : `the artist ${artist}`)
-    : (song ? `the song "${song}"` : 'the attached recording');
+    : 'the attached recording';
   const recordingName = artist
     ? (song ? `"${song}" by ${artist}` : `a track by ${artist}`)
-    : (song ? `"${song}"` : 'the reference track');
+    : 'the reference track';
+  // Audio alone: with no words in it to follow, Gemini builds the song structure from the genre.
+  const clipOnly = hasAudio && !artist && !blocks.length;
   const structureRule = blocks.length
     ? `The app has already split the REFERENCE LYRICS into ${blocks.length} sung blocks and counted their lines and syllables exactly (MEASURED BLOCKS below); do not recount them. Write one STRUCTURE line for every block, in order, and in the <lyric lines> field write the block's number ("#1", "#2", ...) instead of a count. Add instrumental sections the song has (intro, solo, outro...) where they occur, with lyric lines 0. For each block, work out the rhyme letters from its listed end words and copy its measured meter. Name each block (Verse 1, Chorus, Bridge...) from its position, its header if it has one, and repetition.${hasAudio ? ' Take bars and seconds from the attached recording.' : ''} Never quote or reproduce any of the reference lyrics.`
+    : clipOnly
+      ? `First listen for sung or rapped words. If the recording has them, describe its structure as you hear it: every section in order, including instrumental ones, with bars and seconds measured from the audio. If it has none (an instrumental, beat, loop or wordless vocals), do not copy its layout: build your own complete song structure, from intro to ending, typical of the genre you hear, with bars and seconds at the recording's tempo, and give the sung sections lyric lines, rhyme and meter. ${topic ? 'A lyrics topic is given, so it must have sung sections.' : 'Only when that genre is normally instrumental (e.g. ambient, techno, classical) keep every section instrumental.'}`
     : hasAudio
       ? 'Describe the structure of the attached recording as you hear it: every section in order, including instrumental ones, with bars and seconds measured from the audio.'
       : song
         ? `Describe the real structure of "${song}" from your knowledge of it. Include only sections that exist in the song. Give your best estimate where unsure.`
         : "Describe a typical song structure for this artist's style (for example Intro, Verse, Pre-Chorus, Chorus, Bridge, Outro).";
   const audioText = hasAudio ? `
-ATTACHED RECORDING: the audio attached to this message is ${recordingName}. Listen to it and base the style, stems and structure on what you actually hear: the instruments and how they are played, the vocal timbre and delivery, the groove, how the arrangement builds and drops, and the mix and production. ${reference ? 'Where the MusicAtlas analysis gives a measured tempo or key, use those over your own estimate.' : 'Estimate tempo and key from the audio, and make sure the tempo is not half or double the real one.'}
+ATTACHED RECORDING: the audio attached to this message is ${recordingName}. Listen to it and base the style, stems and structure on what you actually hear: the instruments and how they are played, the vocal timbre and delivery, the groove, how the arrangement builds and drops, and the mix and production. ${reference ? 'Where the MusicAtlas analysis gives a measured tempo or key, use those over your own estimate.' : 'Estimate tempo and key from the audio, and make sure the tempo is not half or double the real one.'}${clipOnly ? ' If it has no sung or rapped words and you write sung sections for it, choose one lead vocal that suits the genre and describe that same vocal in STYLE, MOZART, ACE and a Vocals line in STEMS, even though it is not in the recording.' : ''}
 ` : '';
   // Named, era-accurate gear and a plain-words mix description carry a lot of sound in few characters.
   // Numbers such as sample rate, bit depth or LUFS are left out: Suno doesn't render to a requested spec.
@@ -183,7 +188,7 @@ ${mozartText}
 ${aceText}
 @@TEMPO
 bpm: <tempo as a whole number>
-key: <key, e.g. G major>
+key: <key, e.g. G major>${clipOnly ? '\nvocals: <yes if the recording has sung or rapped words, otherwise no>' : ''}
 @@STEMS
 One line per instrument group actually present, chosen from: Drums & Percussion, Bass, Rhythm Guitar, Lead Guitar, Piano / Keys, Synthesizers, Strings / Orchestral, Brass / Horns, Vocals, Backing Vocals / Choir, Pads & Atmosphere, FX & Transitions.
 Format: <group> || <prompt>
@@ -265,6 +270,7 @@ export function parseSunoText(text, final) {
     sound: (parts.SOUND || '').trim(),
     bpm: tempo.bpm || '',
     key: tempo.key || '',
+    noVocals: /^no\b/i.test(tempo.vocals || ''), // only asked for when the audio is the only reference
     stems,
     sections,
     lyrics: (parts.LYRICS || '').replace(/^\n+/, '').trimEnd(),
